@@ -10,6 +10,7 @@ import 'store.dart';
 import 'voice_engine.dart';
 import 'voice_ladder.dart';
 import 'kokoro_voice.dart';
+import 'barge_in.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -326,6 +327,16 @@ class _CoachPageState extends State<CoachPage> {
   bool listening = false;
   bool speaking = false;
   String status = 'Tap Talk and just talk. I will listen, answer out loud, and keep listening until you stop.';
+  bool? naturalDownloaded;
+  double? downloadProgress;
+  bool _promptShown = false;
+  final bargeIn = BargeInListener();
+  static const _fillers = [
+    'Yeah, I hear you.',
+    'Hmm, give me a sec.',
+    'Okay, let me think on that.',
+  ];
+  int _fillerIx = 0;
 
   Map<String, dynamic> get coach => (widget.d['coach'] as Map).cast<String, dynamic>();
 
@@ -333,6 +344,66 @@ class _CoachPageState extends State<CoachPage> {
   void initState() {
     super.initState();
     voice.init(coach);
+    _checkNaturalVoice(autoPromptOnWifi: true);
+  }
+
+  Future<void> _checkNaturalVoice({bool autoPromptOnWifi = false}) async {
+    await voice.refreshKokoroState();
+    if (!mounted) return;
+    setState(() => naturalDownloaded = voice.kokoroDownloaded);
+    if (autoPromptOnWifi &&
+        naturalDownloaded == false &&
+        widget.d['voicePromptDismissed'] != true &&
+        await KokoroVoice.isOnWifi()) {
+      _promptNaturalVoice();
+    }
+  }
+
+  Future<void> _downloadNaturalVoice() async {
+    setState(() => downloadProgress = 0);
+    final ok = await voice.kokoro.download(onProgress: (v) {
+      if (mounted) setState(() => downloadProgress = v);
+    });
+    if (!mounted) return;
+    setState(() {
+      downloadProgress = null;
+      naturalDownloaded = ok;
+      status = ok
+          ? 'Natural voice ready. Tap Talk, your coach sounds like a person now.'
+          : (voice.kokoro.lastError ?? 'Download did not finish. Try again on Wi-Fi.');
+    });
+    await voice.refreshKokoroState();
+  }
+
+  /// Prominent first-Talk prompt: robot voice is a choice, never a surprise.
+  Future<bool> _promptNaturalVoice() async {
+    if (_promptShown || !mounted) return true;
+    _promptShown = true;
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Get the natural voice first?'),
+        content: const Text(
+            'Your coach is using the robot device voice because the natural '
+            'voice is not downloaded yet. One download, about 132 MB, Wi-Fi '
+            'recommended. After that it is free and offline forever.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, 'later'),
+              child: const Text('Talk with robot voice for now')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, 'download'),
+              child: const Text('Download natural voice')),
+        ],
+      ),
+    );
+    if (choice == 'download') {
+      await _downloadNaturalVoice();
+      return naturalDownloaded == true;
+    }
+    widget.d['voicePromptDismissed'] = true;
+    await widget.save();
+    return true;
   }
 
   @override
@@ -368,6 +439,19 @@ class _CoachPageState extends State<CoachPage> {
           msgs.map((m) => {'who': m['who']!, 'text': m['text']!}).toList());
       final chunker = SentenceChunker();
       final spoken = <Future<void>>[];
+      var firstAudioQueued = false;
+      // Filler if first audio is not ready in ~700ms. Never on crisis
+      // (crisis never reaches the cloud path). Serial queue keeps order.
+      final fillerTimer = wantSpeak
+          ? Timer(const Duration(milliseconds: 700), () {
+              if (!firstAudioQueued && !_interrupt && mounted) {
+                spoken.add(voice.speak(_fillers[_fillerIx++ % _fillers.length]));
+              }
+            })
+          : null;
+      if (wantSpeak && conversationOn) {
+        bargeIn.start(onBargeIn: () { if (speaking) interrupt(); });
+      }
       if (wantSpeak && mounted) {
         setState(() { speaking = true; status = '${coach['name']} is talking... tap Interrupt to cut in.'; });
       }
@@ -377,13 +461,16 @@ class _CoachPageState extends State<CoachPage> {
         reply += token;
         if (wantSpeak) {
           for (final sentence in chunker.add(token)) {
+            firstAudioQueued = true;
             spoken.add(voice.speak(sentence));
           }
         }
       }
       final tail = chunker.flush();
       if (wantSpeak && tail != null && !_interrupt) spoken.add(voice.speak(tail));
+      fillerTimer?.cancel();
       if (spoken.isNotEmpty) await Future.wait(spoken);
+      await bargeIn.stop();
       if (mounted) setState(() => speaking = false);
     }
     // Rung 3 floor: local coach, same voice, invisible step-down.
@@ -403,6 +490,7 @@ class _CoachPageState extends State<CoachPage> {
 
   Future<void> interrupt() async {
     _interrupt = true;
+    await bargeIn.stop();
     await voice.stop();
     if (mounted) setState(() { speaking = false; status = 'Okay, I am listening.'; });
     if (conversationOn) _listenOnce();
@@ -444,6 +532,12 @@ class _CoachPageState extends State<CoachPage> {
       }
       return;
     }
+    await _checkNaturalVoice();
+    if (naturalDownloaded == false &&
+        widget.d['voicePromptDismissed'] != true) {
+      final proceed = await _promptNaturalVoice();
+      if (!proceed || !mounted) return;
+    }
     setState(() => conversationOn = true);
     await _listenOnce();
   }
@@ -457,7 +551,7 @@ class _CoachPageState extends State<CoachPage> {
     await stt.listen(
       listenOptions: SpeechListenOptions(
         listenFor: const Duration(minutes: 2),
-        pauseFor: const Duration(seconds: 4),
+        pauseFor: const Duration(milliseconds: 1200),
         partialResults: true,
       ),
       onResult: (r) async {
@@ -549,9 +643,41 @@ class _CoachPageState extends State<CoachPage> {
                 },
               ),
       ),
+      if (naturalDownloaded == false)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+          child: Card(
+            color: Theme.of(context).colorScheme.errorContainer,
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                const Text('Natural voice not downloaded yet',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                Text(downloadProgress != null
+                    ? 'Downloading natural voice... ${(downloadProgress! * 100).round()}%'
+                    : 'Right now your coach sounds like a robot. Download the '
+                        'natural voice once (about 132 MB, Wi-Fi recommended), '
+                        'then it is free and offline forever.'),
+                if (downloadProgress != null)
+                  LinearProgressIndicator(value: downloadProgress),
+                const SizedBox(height: 8),
+                FilledButton.icon(
+                  onPressed: downloadProgress != null ? null : _downloadNaturalVoice,
+                  icon: const Icon(Icons.download),
+                  label: const Text('Download natural voice'),
+                ),
+              ]),
+            ),
+          ),
+        ),
       Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: Text(status, style: const TextStyle(fontSize: 12), textAlign: TextAlign.center),
+        child: Text(
+            naturalDownloaded == null
+                ? status
+                : '$status\n${voice.statusLine}',
+            style: const TextStyle(fontSize: 12),
+            textAlign: TextAlign.center),
       ),
       Padding(
         padding: const EdgeInsets.all(12),

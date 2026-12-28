@@ -13,6 +13,25 @@ class CompanionVoice {
   bool _ready = false;
   String activeVoiceName = '';
 
+  /// Which voice actually spoke last: true = Kokoro natural, false = device.
+  bool? lastSpokeNatural;
+  bool kokoroDownloaded = false;
+
+  String get statusLine {
+    if (kokoro.lastError != null) return 'Natural voice problem: ${kokoro.lastError}';
+    if (!kokoroDownloaded) {
+      return 'Robot device voice: natural voice is not downloaded yet.';
+    }
+    if (lastSpokeNatural == false) {
+      return 'Natural voice downloaded but last reply fell back to robot voice.';
+    }
+    return 'Natural Kokoro voice active.';
+  }
+
+  Future<void> refreshKokoroState() async {
+    kokoroDownloaded = await kokoro.isDownloaded();
+  }
+
   static const voiceChoices = <Map<String, String>>[
     {'id': 'af_heart', 'label': 'Heart (warm female)', 'gender': 'female', 'locale': 'en-US'},
     {'id': 'af_bella', 'label': 'Bella (bright female)', 'gender': 'female', 'locale': 'en-US'},
@@ -80,14 +99,26 @@ class CompanionVoice {
     await _tts.setPitch(pitch.clamp(0.6, 1.6));
   }
 
-  Future<void> speak(String text) async {
-    if (text.trim().isEmpty) return;
-    // Kokoro natural voice first when downloaded; device voice fallback.
-    final ok = await kokoro.speak(text, voiceId: _voiceId, speed: _speed);
-    if (!ok) await _tts.speak(text);
+  // Strictly serial speech queue: one chunk at a time, in order,
+  // cancellable. Parallel futures on one player cut each other off.
+  Future<void> _queue = Future.value();
+  int _generation = 0;
+
+  Future<void> speak(String text) {
+    if (text.trim().isEmpty) return Future.value();
+    final gen = _generation;
+    _queue = _queue.then((_) async {
+      if (gen != _generation) return; // cancelled by stop()/barge-in
+      final ok = await kokoro.speak(text, voiceId: _voiceId, speed: _speed);
+      lastSpokeNatural = ok;
+      await refreshKokoroState();
+      if (!ok && gen == _generation) await _tts.speak(text);
+    });
+    return _queue;
   }
 
   Future<void> stop() async {
+    _generation++;
     await kokoro.stop();
     await _tts.stop();
   }

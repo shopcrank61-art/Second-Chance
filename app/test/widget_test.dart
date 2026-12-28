@@ -19,6 +19,12 @@ void main() {
     expect(out.length, greaterThanOrEqualTo(1));
     expect(out.first, contains('Big Daddy'));
   });
+  test('clause chunker speaks first clause early', () {
+    final c = SentenceChunker();
+    final out = c.add('Yeah Big Daddy, I hear you on that one, and we will get through tonight together.');
+    expect(out.length, greaterThanOrEqualTo(1));
+    expect(out.first.length, lessThan(60));
+  });
   test('kokoro default voice is af_heart sid 3', () {
     expect(KokoroVoice.sidByVoiceId['af_heart'], 3);
   });

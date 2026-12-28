@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:archive/archive.dart';
 import 'package:audioplayers/audioplayers.dart';
@@ -28,6 +29,22 @@ class KokoroVoice {
   };
 
   sherpa.OfflineTts? _tts;
+  SendPort? _workerPort;
+  bool _workerFailed = false;
+
+  /// Last failure, shown in the UI instead of failing silently to robot voice.
+  String? lastError;
+
+  /// True when on Wi-Fi (wlan interface up), for the auto-prompt.
+  static Future<bool> isOnWifi() async {
+    try {
+      final ifs = await NetworkInterface.list(
+          type: InternetAddressType.IPv4, includeLoopback: false);
+      return ifs.any((i) => i.name.toLowerCase().contains('wlan'));
+    } catch (_) {
+      return false;
+    }
+  }
   final _player = AudioPlayer();
   bool _stopRequested = false;
   int _seq = 0;
@@ -35,6 +52,29 @@ class KokoroVoice {
   Future<Directory> _baseDir() async {
     final docs = await getApplicationSupportDirectory();
     return Directory('${docs.path}/kokoro');
+  }
+
+  static const vadUrl =
+      'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx';
+
+  /// Silero VAD model for barge-in, fetched with the voice pack (~2 MB).
+  static Future<String?> vadModelPath() async {
+    final docs = await getApplicationSupportDirectory();
+    final f = File('${docs.path}/kokoro/silero_vad.onnx');
+    return f.existsSync() ? f.path : null;
+  }
+
+  Future<void> _downloadVad(Directory base) async {
+    try {
+      final client = HttpClient();
+      final res = await (await client.getUrl(Uri.parse(vadUrl))).close();
+      if (res.statusCode == 200) {
+        await res.pipe(File('${base.path}/silero_vad.onnx').openWrite());
+      }
+      client.close();
+    } catch (_) {
+      // Barge-in is an enhancement; tap Interrupt still works.
+    }
   }
 
   Future<bool> isDownloaded() async {
@@ -51,7 +91,10 @@ class KokoroVoice {
       final client = HttpClient();
       final req = await client.getUrl(Uri.parse(packUrl));
       final res = await req.close();
-      if (res.statusCode != 200) return false;
+      if (res.statusCode != 200) {
+        lastError = 'Download server said ${res.statusCode}. Try again on Wi-Fi.';
+        return false;
+      }
       final total = res.contentLength;
       var received = 0;
       final sink = archiveFile.openWrite();
@@ -73,9 +116,13 @@ class KokoroVoice {
         }
       }
       await archiveFile.delete();
+      await _downloadVad(base);
       onProgress?.call(1);
-      return await isDownloaded();
-    } catch (_) {
+      final ok = await isDownloaded();
+      lastError = ok ? null : 'Download unpacked but model file is missing. Try again.';
+      return ok;
+    } catch (e) {
+      lastError = 'Download failed: $e';
       return false;
     }
   }
@@ -100,9 +147,37 @@ class KokoroVoice {
         ),
         maxNumSentences: 1,
       ));
+      lastError = null;
       return true;
-    } catch (_) {
+    } catch (e) {
       _tts = null;
+      lastError = 'Natural voice engine failed to start: $e';
+      return false;
+    }
+  }
+
+  /// Generates audio in a persistent background isolate so Kokoro never
+  /// stalls the UI or listening. Falls back to main-isolate generation.
+  Future<bool> _generateInIsolate(
+      String text, int sid, double speed, String wav) async {
+    if (_workerFailed) return false;
+    try {
+      if (_workerPort == null) {
+        final base = await _baseDir();
+        final pack = '${base.path}/$packDirName';
+        final ready = ReceivePort();
+        await Isolate.spawn(_kokoroWorker, [ready.sendPort, pack]);
+        _workerPort = await ready.first
+            .timeout(const Duration(seconds: 60)) as SendPort;
+      }
+      final reply = ReceivePort();
+      _workerPort!.send([text, sid, speed, wav, reply.sendPort]);
+      final ok = await reply.first.timeout(const Duration(seconds: 60));
+      return ok == true;
+    } catch (e) {
+      _workerFailed = true;
+      _workerPort = null;
+      lastError = 'Natural voice background engine failed, using main: $e';
       return false;
     }
   }
@@ -111,19 +186,21 @@ class KokoroVoice {
   /// caller can fall back to the device voice for that sentence.
   Future<bool> speak(String text, {required String voiceId, double speed = 1.0}) async {
     if (text.trim().isEmpty) return true;
-    if (!await _ensureEngine()) return false;
+    if (!await isDownloaded()) return false;
     _stopRequested = false;
     try {
-      final audio = _tts!.generate(
-        text: text,
-        sid: sidByVoiceId[voiceId] ?? 3,
-        speed: speed,
-      );
-      if (_stopRequested) return true;
       final tmp = await getTemporaryDirectory();
       final wav = '${tmp.path}/kokoro_${_seq++}.wav';
-      sherpa.writeWave(
-          filename: wav, samples: audio.samples, sampleRate: audio.sampleRate);
+      final sid = sidByVoiceId[voiceId] ?? 3;
+      var generated = await _generateInIsolate(text, sid, speed, wav);
+      if (!generated) {
+        if (!await _ensureEngine()) return false;
+        final audio = _tts!.generate(text: text, sid: sid, speed: speed);
+        sherpa.writeWave(
+            filename: wav, samples: audio.samples, sampleRate: audio.sampleRate);
+        generated = true;
+      }
+      if (_stopRequested) return true;
       final done = Completer<void>();
       final sub = _player.onPlayerComplete.listen((_) {
         if (!done.isCompleted) done.complete();
@@ -132,7 +209,8 @@ class KokoroVoice {
       await done.future.timeout(const Duration(seconds: 60), onTimeout: () {});
       await sub.cancel();
       return true;
-    } catch (_) {
+    } catch (e) {
+      lastError = 'Natural voice failed while speaking: $e';
       return false;
     }
   }
@@ -140,5 +218,46 @@ class KokoroVoice {
   Future<void> stop() async {
     _stopRequested = true;
     await _player.stop();
+  }
+}
+
+/// Background isolate entry: owns the OfflineTts so generation never
+/// blocks the UI isolate. Receives [text, sid, speed, wavPath, replyPort].
+void _kokoroWorker(List<dynamic> args) async {
+  final ready = args[0] as SendPort;
+  final pack = args[1] as String;
+  final inbox = ReceivePort();
+  ready.send(inbox.sendPort);
+  sherpa.OfflineTts? tts;
+  await for (final msg in inbox) {
+    final m = msg as List<dynamic>;
+    final reply = m[4] as SendPort;
+    try {
+      if (tts == null) {
+        await sherpa.initBindingsAsync();
+        tts = sherpa.OfflineTts(sherpa.OfflineTtsConfig(
+          model: sherpa.OfflineTtsModelConfig(
+            kokoro: sherpa.OfflineTtsKokoroModelConfig(
+              model: '$pack/model.int8.onnx',
+              voices: '$pack/voices.bin',
+              tokens: '$pack/tokens.txt',
+              lexicon: '$pack/lexicon-us-en.txt',
+            ),
+            numThreads: 4,
+            debug: false,
+          ),
+          maxNumSentences: 1,
+        ));
+      }
+      final audio = tts.generate(
+          text: m[0] as String, sid: m[1] as int, speed: m[2] as double);
+      sherpa.writeWave(
+          filename: m[3] as String,
+          samples: audio.samples,
+          sampleRate: audio.sampleRate);
+      reply.send(true);
+    } catch (_) {
+      reply.send(false);
+    }
   }
 }
