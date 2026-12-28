@@ -27,6 +27,19 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+
+        // Direct-install APKs are arm64-v8a only (modern phones, incl. Fold7):
+        // the universal APK is ~134MB with sherpa/onnx libs for 3 ABIs and is
+        // too large to hand out. The AAB stays multi-ABI for Play, which
+        // splits per device itself. Bundle tasks keep every ABI.
+        val isBundleTask = gradle.startParameter.taskNames.any {
+            it.contains("bundle", ignoreCase = true)
+        }
+        if (!isBundleTask) {
+            ndk {
+                abiFilters += "arm64-v8a"
+            }
+        }
     }
 
     buildTypes {
