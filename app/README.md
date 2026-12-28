@@ -65,3 +65,22 @@ not accept. Before uploading:
    and show crisis resources (988), which the app already does.
 
 Never commit keystores, `key.properties`, or passwords.
+## Voice ladder (1.1.0)
+
+Lee asked for conversation like talking with a person, not a robot.
+- Natural voice: Kokoro-82M on-device (Apache-2.0, sherpa-onnx), female
+  af_heart default, other voices in Design Your Person. Model pack is a
+  one-time opt-in download (about 132 MB), then free and offline forever.
+  Until downloaded, the device voice speaks. Lexicon route, no GPL parts;
+  rare unusual words may be skipped.
+- Brain: Cloudflare Worker + Workers AI (worker/ folder), streamed
+  sentence by sentence, persona packet with chosen name, tap Interrupt to
+  cut in. Crisis check is local before anything leaves the phone; journal
+  is never sent. Offline toggle keeps coach fully on-device.
+- Step-down: quota/offline quietly uses the local rule coach, same voice.
+  No paywall ever.
+- Gemini Live realtime client is behind a flag, default off, Worker mints
+  single-use ephemeral tokens with a hard monthly cap. Needs Lee's
+  billing-linked Google project key as a Worker secret before enabling.
+- Worker URL is a build-time define: --dart-define=COACH_WORKER_URL=...
+  Empty means local coach only.

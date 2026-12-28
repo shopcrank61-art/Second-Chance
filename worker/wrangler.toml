@@ -1,0 +1,55 @@
+# Second Chance voice ladder Worker.
+# Rung 1 (default): Workers AI brain + on-device voice in the app.
+# Rung 2 (optional, OFF by default): Gemini Live realtime, budget-capped.
+# Rung 3 (floor): local coach in the app; this Worker is never required for it.
+#
+# No secrets in this file, ever. GEMINI_API_KEY is a Worker secret:
+#   wrangler secret put GEMINI_API_KEY
+
+name = "second-chance-voice"
+main = "src/index.js"
+compatibility_date = "2026-12-28"
+workers_dev = true
+
+# Workers AI binding. This is the free coach brain; no API key needed.
+[ai]
+binding = "AI"
+
+[vars]
+# Coach brain models (see ../VOICE-PLAN.md). Gemma first for quality,
+# Llama 3.1 8B fast as the cheaper overflow if the primary errors.
+COACH_MODEL = "@cf/google/gemma-4-26b-a4b-it"
+COACH_FALLBACK_MODEL = "@cf/meta/llama-3.1-8b-instruct-fp8-fast"
+
+# Gemini Live realtime pool. Both gates start closed: realtime stays off
+# until Lee sets a monthly cap above 0, flips REALTIME_ENABLED to "true",
+# binds BUDGET_KV below, and stores the GEMINI_API_KEY secret.
+GEMINI_LIVE_MODEL = "gemini-live-1"
+GEMINI_VOICE = "Kore"
+GEMINI_MONTHLY_CAP_USD = "0"
+REALTIME_ENABLED = "false"
+# Estimated cost reserved against the monthly cap per minted session,
+# before the token is created, so concurrent mints cannot overshoot far.
+GEMINI_SESSION_ESTIMATE_USD = "0.15"
+
+# Conversational output caps: replies stay short enough to speak.
+MAX_OUTPUT_TOKENS = "180"
+MAX_OUTPUT_CHARS = "1200"
+
+# Per-install soft rate limits (best effort, per Worker isolate).
+# Hitting a cap steps the user down a rung; it never locks them out.
+RATE_LIMIT_COACH_PER_HOUR = "60"
+RATE_LIMIT_VOICE_PER_HOUR = "6"
+
+# Optional but REQUIRED before enabling realtime: KV namespace that holds
+# the monthly realtime spend counter (key: budget:YYYY-MM, value: USD spent
+# as a decimal string). Without it the Worker refuses to mint tokens, so
+# there is no path to an uncapped bill.
+# Create it once, then uncomment and paste the id Wrangler prints:
+#   wrangler kv namespace create BUDGET_KV
+# [[kv_namespaces]]
+# binding = "BUDGET_KV"
+# id = "REPLACE_WITH_KV_NAMESPACE_ID"
+
+[observability]
+enabled = true

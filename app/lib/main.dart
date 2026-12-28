@@ -2,12 +2,14 @@ import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_tts/flutter_tts.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 import 'coach.dart';
 import 'portrait.dart';
 import 'content.dart';
 import 'store.dart';
+import 'voice_engine.dart';
+import 'voice_ladder.dart';
+import 'kokoro_voice.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -315,7 +317,8 @@ class CoachPage extends StatefulWidget {
 
 class _CoachPageState extends State<CoachPage> {
   final brain = LocalCoachBrain();
-  final tts = FlutterTts();
+  final voice = CompanionVoice();
+  bool _interrupt = false;
   final stt = SpeechToText();
   final input = TextEditingController();
   final msgs = <Map<String, String>>[];
@@ -329,45 +332,80 @@ class _CoachPageState extends State<CoachPage> {
   @override
   void initState() {
     super.initState();
-    tts.awaitSpeakCompletion(true);
+    voice.init(coach);
   }
 
   @override
   void dispose() {
     conversationOn = false;
     stt.stop();
-    tts.stop();
+    voice.stop();
     super.dispose();
   }
 
-  Future<String> _reply(String text) => brain.reply(
-        text,
-        CoachContext(
-          widget.d['name'] ?? '',
-          coach['name'] ?? 'Sam',
-          coach['personality'] ?? 'Gentle',
-          widget.soberDays,
-          callsYou: coach['callsYou'] ?? '',
-          talkStyle: coach['talkStyle'] ?? '',
-          story: coach['story'] ?? '',
-          traits: ((coach['traits'] as List?) ?? []).map((e) => '$e').toList(),
-        ),
+  CoachContext get _ctx => CoachContext(
+        widget.d['name'] ?? '',
+        coach['name'] ?? 'Sam',
+        coach['personality'] ?? 'Gentle',
+        widget.soberDays,
+        callsYou: coach['callsYou'] ?? '',
+        talkStyle: coach['talkStyle'] ?? '',
+        story: coach['story'] ?? '',
+        traits: ((coach['traits'] as List?) ?? []).map((e) => '$e').toList(),
       );
 
   Future<void> send(String text, {bool fromVoice = false}) async {
     if (text.trim().isEmpty) return;
+    _interrupt = false;
     setState(() => msgs.add({'who': 'me', 'text': text.trim()}));
     input.clear();
-    final reply = await _reply(text);
-    if (!mounted) return;
-    setState(() => msgs.add({'who': 'coach', 'text': reply}));
-    if (coach['speak'] == true || fromVoice) {
-      setState(() { speaking = true; status = '${coach['name']} is talking...'; });
-      await tts.setSpeechRate((coach['voiceRate'] as num? ?? 0.5).toDouble());
-      await tts.setPitch((coach['voicePitch'] as num? ?? 1.0).toDouble());
-      await tts.speak(reply);
+    final wantSpeak = coach['speak'] == true || fromVoice;
+    final offlineOnly = coach['offlineOnly'] == true;
+    var reply = '';
+    // Rung 1: cloud brain streamed sentence by sentence. Crisis stays local.
+    if (!offlineOnly && !isCrisis(text)) {
+      final persona = PersonaPacket(_ctx,
+          msgs.map((m) => {'who': m['who']!, 'text': m['text']!}).toList());
+      final chunker = SentenceChunker();
+      final spoken = <Future<void>>[];
+      if (wantSpeak && mounted) {
+        setState(() { speaking = true; status = '${coach['name']} is talking... tap Interrupt to cut in.'; });
+      }
+      await for (final token in cloudCoachSentences(
+          input: text, persona: persona, install: installId(widget.d))) {
+        if (_interrupt) break;
+        reply += token;
+        if (wantSpeak) {
+          for (final sentence in chunker.add(token)) {
+            spoken.add(voice.speak(sentence));
+          }
+        }
+      }
+      final tail = chunker.flush();
+      if (wantSpeak && tail != null && !_interrupt) spoken.add(voice.speak(tail));
+      if (spoken.isNotEmpty) await Future.wait(spoken);
       if (mounted) setState(() => speaking = false);
     }
+    // Rung 3 floor: local coach, same voice, invisible step-down.
+    if (reply.trim().isEmpty) {
+      reply = await brain.reply(text, _ctx);
+      if (wantSpeak && !_interrupt) {
+        if (mounted) setState(() { speaking = true; status = '${coach['name']} is talking... tap Interrupt to cut in.'; });
+        await voice.applyChoice(coach);
+        await voice.speak(reply);
+        if (mounted) setState(() => speaking = false);
+      }
+    }
+    if (!mounted) return;
+    setState(() => msgs.add({'who': 'coach', 'text': reply.trim()}));
+    await widget.save();
+  }
+
+  Future<void> interrupt() async {
+    _interrupt = true;
+    await voice.stop();
+    if (mounted) setState(() { speaking = false; status = 'Okay, I am listening.'; });
+    if (conversationOn) _listenOnce();
   }
 
   /// Talk button: triggers the Android microphone permission request through
@@ -381,7 +419,7 @@ class _CoachPageState extends State<CoachPage> {
         status = 'Conversation stopped. Tap Talk anytime.';
       });
       await stt.stop();
-      await tts.stop();
+      await voice.stop();
       return;
     }
     final available = await stt.initialize(
@@ -523,6 +561,14 @@ class _CoachPageState extends State<CoachPage> {
             icon: Icon(conversationOn ? Icons.stop : Icons.mic),
             label: Text(conversationOn ? 'Stop' : 'Talk'),
           ),
+          if (speaking) ...[
+            const SizedBox(width: 8),
+            OutlinedButton.icon(
+              onPressed: interrupt,
+              icon: const Icon(Icons.front_hand),
+              label: const Text('Interrupt'),
+            ),
+          ],
           const SizedBox(width: 8),
           Expanded(child: TextField(
             controller: input,
@@ -689,12 +735,82 @@ class _CoachSettingsState extends State<CoachSettings> {
           onChanged: (v) => set('speak', v),
         ),
         const SizedBox(height: 8),
+        const Text('Their voice', style: TextStyle(fontWeight: FontWeight.bold)),
+        Wrap(spacing: 8, children: [
+          for (final v in CompanionVoice.voiceChoices)
+            ChoiceChip(
+              label: Text(v['label']!),
+              selected: (coach['voiceId'] ?? 'af_heart') == v['id'],
+              onSelected: (_) => set('voiceId', v['id']),
+            ),
+        ]),
+        _KokoroDownloadTile(),
+        SwitchListTile(
+          title: const Text('Keep my coach fully offline'),
+          subtitle: const Text('Nothing you say leaves this phone. Local coach only.'),
+          value: coach['offlineOnly'] == true,
+          onChanged: (v) => set('offlineOnly', v),
+        ),
+        const SizedBox(height: 8),
         TextFormField(
           initialValue: widget.d['name'],
           decoration: const InputDecoration(labelText: 'Your first name (optional)', border: OutlineInputBorder()),
           onChanged: (v) async { widget.d['name'] = v; await widget.save(); },
         ),
       ]),
+    );
+  }
+}
+
+
+class _KokoroDownloadTile extends StatefulWidget {
+  @override
+  State<_KokoroDownloadTile> createState() => _KokoroDownloadTileState();
+}
+
+class _KokoroDownloadTileState extends State<_KokoroDownloadTile> {
+  final kokoro = KokoroVoice();
+  bool? downloaded;
+  double? progress;
+
+  @override
+  void initState() {
+    super.initState();
+    kokoro.isDownloaded().then((v) { if (mounted) setState(() => downloaded = v); });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (downloaded == true) {
+      return const ListTile(
+        leading: Icon(Icons.record_voice_over),
+        title: Text('Natural voice downloaded'),
+        subtitle: Text('Your coach talks with the on-device Kokoro voice, free and offline.'),
+      );
+    }
+    return ListTile(
+      leading: const Icon(Icons.download),
+      title: const Text('Download natural voice (about 132 MB)'),
+      subtitle: Text(progress == null
+          ? 'One-time download, Wi-Fi recommended. Then your coach sounds like a person, free and offline forever.'
+          : 'Downloading... ${(progress! * 100).round()}%'),
+      trailing: progress == null
+          ? FilledButton(
+              onPressed: () async {
+                setState(() => progress = 0);
+                final ok = await kokoro.download(
+                    onProgress: (v) { if (mounted) setState(() => progress = v); });
+                if (mounted) {
+                  setState(() { downloaded = ok; progress = null; });
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                      content: Text(ok
+                          ? 'Natural voice ready. Talk to your coach.'
+                          : 'Download did not finish. Device voice still works, try again on Wi-Fi.')));
+                }
+              },
+              child: const Text('Download'),
+            )
+          : const CircularProgressIndicator(),
     );
   }
 }
