@@ -74,7 +74,7 @@ class KokoroVoice {
       }
       await archiveFile.delete();
       onProgress?.call(1);
-      return isDownloaded();
+      return await isDownloaded();
     } catch (_) {
       return false;
     }
@@ -98,7 +98,7 @@ class KokoroVoice {
           numThreads: 2,
           debug: false,
         ),
-        maxNumSenetences: 1,
+        maxNumSentences: 1,
       ));
       return true;
     } catch (_) {
