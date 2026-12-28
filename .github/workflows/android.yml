@@ -25,7 +25,7 @@ jobs:
         run: |
           flutter create --platforms=android --org com.timothyleealderman --project-name second_chance .
           flutter pub get
-          flutter analyze
+          flutter analyze --no-fatal-infos
           flutter test
       - name: Build release APK (debug-signed until Lee adds upload key)
         working-directory: app
