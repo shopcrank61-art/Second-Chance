@@ -8,6 +8,7 @@
 - taking your time to answer, or a small microphone problem, no longer ends the conversation
 - the conversation still hears you after you leave the coach page and come back
 - you can cut in by voice with the robot voice too, not only after downloading the natural voice
+- the coach can use the phone's own voice on Android 11 and newer
 - the screen stays on while you talk, and the microphone closes when you leave the app or say nothing for five minutes
 - the coach is a realistic 3D person you design: 8 faces, 6 skin tones, 14 hairstyles, 8 hair colors, facial hair, eyes, glasses and clothes, or Surprise me
 - the coach you already designed keeps the closest matching look

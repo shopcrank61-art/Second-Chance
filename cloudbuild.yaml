@@ -1,0 +1,22 @@
+# Builds the installable Android app on Google Cloud Build, same steps as .github/workflows/android.yml.
+steps:
+  - name: ghcr.io/cirruslabs/flutter:stable
+    dir: app
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        set -e
+        flutter create --platforms=android --org com.timothyleealderman --project-name second_chance .
+        flutter pub get
+        flutter analyze --no-fatal-infos
+        flutter test
+        flutter build apk --release --target-platform android-arm64 -P disable-abi-filtering=true
+artifacts:
+  objects:
+    location: gs://${PROJECT_ID}_cloudbuild/second-chance/
+    paths:
+      - app/build/app/outputs/flutter-apk/app-release.apk
+options:
+  logging: CLOUD_LOGGING_ONLY
+timeout: 3600s

@@ -47,13 +47,17 @@ Requires Flutter (stable) and the Android SDK.
 flutter pub get
 flutter analyze
 flutter test
-flutter build apk --release      # installable APK
+flutter build apk --release --target-platform android-arm64 -P disable-abi-filtering=true  # installable APK, phones only
 flutter build appbundle --release # Google Play AAB
 ```
 
+To build on Google Cloud instead, run `gcloud builds submit --config
+cloudbuild.yaml .` from the repo root, in a project with Cloud Build turned on.
+The APK lands in the `second-chance` folder of the project's `_cloudbuild`
+storage bucket.
+
 Package id: `com.timothyleealderman.secondchance`, app label "Second Chance",
-version 1.3.0+5. Permissions: microphone (voice coach/journal), internet, and
-keeping the screen on during a voice conversation.
+version 1.3.0+5. Permissions: microphone (voice coach/journal) and internet.
 
 ## Signing for Google Play (TODO for Lee)
 
