@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'portrait.dart';
+
 /// Local-first store. Private data (journal, coach, streak, mood) lives only
 /// on this device. Community data goes through [CommunityBackend] so a free
 /// tier backend can be wired in later without touching the UI.
@@ -46,19 +48,17 @@ Map<String, dynamic> defaults() => {
         'traits': ['Warm', 'Steady'],
         'talkStyle': 'Plainspoken, like a friend on the porch',
         'story': 'Sam has been sober nine years and remembers exactly how hard the first year was.',
-        'skin': 1,
-        'hairStyle': 'Short',
-        'hairColor': 0,
-        'shirt': 0,
-        'glasses': false,
-        'beard': false,
+        'look': {...AvatarLook.start},
         'voiceId': 'af_heart',
         'voiceRate': 0.5,
         'voicePitch': 1.0,
         'speak': true,
         'offlineOnly': false,
       },
+      'chat': <dynamic>[],
+      'aboutMe': <String, dynamic>{},
       'journal': <dynamic>[],
+      'journalDraft': '',
       'checkins': <dynamic>[],
       'habits': <String, dynamic>{},
       'community': {

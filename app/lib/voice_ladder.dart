@@ -3,7 +3,10 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
+
 import 'coach.dart';
+import 'safety.dart';
 
 /// Free voice ladder (see VOICE-PLAN.md):
 ///  rung 1: Cloudflare Worker + Workers AI brain, streamed, spoken on-device
@@ -35,11 +38,15 @@ class PersonaPacket {
         'speaking_style': ctx.talkStyle,
         'story': ctx.story,
         'sober_days': ctx.soberDays,
+        if (ctx.why.isNotEmpty) 'my_why': ctx.why,
+        if (ctx.triggers.isNotEmpty) 'my_triggers': ctx.triggers,
+        if (ctx.helps.isNotEmpty) 'what_helps': ctx.helps,
         // Journal, mood history and streak details are never included.
       };
 
+  /// The newest turns, oldest first, without the message being sent now.
   List<Map<String, String>> get recentJson => recentTurns
-      .take(8)
+      .skip(max(0, recentTurns.length - 10))
       .map((m) => {
             'role': m['who'] == 'me' ? 'user' : 'assistant',
             'text': m['text'] ?? '',
@@ -47,37 +54,30 @@ class PersonaPacket {
       .toList();
 }
 
-String _installId = '';
 String installId(Map<String, dynamic> d) {
-  if (_installId.isNotEmpty) return _installId;
   final existing = d['installId'] as String?;
-  if (existing != null && existing.isNotEmpty) return _installId = existing;
+  if (existing != null && existing.isNotEmpty) return existing;
   final r = Random.secure();
-  _installId =
+  return d['installId'] =
       List.generate(16, (_) => r.nextInt(256).toRadixString(16).padLeft(2, '0'))
           .join();
-  d['installId'] = _installId;
-  return _installId;
 }
 
-/// Streams a coach reply from the Worker, sentence by sentence, so speech
-/// can start at the first sentence. Yields null on any failure/quota so the
-/// caller steps down to the local coach invisibly.
-Stream<String> cloudCoachSentences({
+/// Streams a coach reply from the Worker as it is written, so speech can
+/// start early. Ends without a word on any failure or quota limit, so the
+/// caller can step down to the local coach.
+Stream<String> cloudCoachTokens({
   required String input,
   required PersonaPacket persona,
   required String install,
+  String baseUrl = coachWorkerUrl,
 }) async* {
-  if (coachWorkerUrl.isEmpty) return;
-  // Crisis check happens locally before anything leaves the phone.
-  if (isCrisis(input)) {
-    yield crisisReply;
-    return;
-  }
+  // Nothing dangerous leaves the phone: safety replies are local.
+  if (baseUrl.isEmpty || safetyKind(input) != null) return;
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
   try {
     final req = await client
-        .postUrl(Uri.parse('$coachWorkerUrl/coach/turn'))
+        .postUrl(Uri.parse('$baseUrl/coach/turn'))
         .timeout(const Duration(seconds: 10));
     req.headers.contentType = ContentType.json;
     req.write(jsonEncode({
@@ -87,30 +87,36 @@ Stream<String> cloudCoachSentences({
       'install_id': install,
     }));
     final res = await req.close().timeout(const Duration(seconds: 20));
-    if (res.statusCode != 200) return; // quota / step-down signal
-    var buffer = '';
-    await for (final chunk in res.transform(utf8.decoder)) {
-      // Worker streams SSE: data: {"t":"token"} lines, data: [DONE] ends.
-      buffer += chunk;
-      final lines = buffer.split('\n');
-      buffer = lines.removeLast();
-      for (final line in lines) {
-        final s = line.trim();
-        if (!s.startsWith('data:')) continue;
-        final payload = s.substring(5).trim();
-        if (payload == '[DONE]') return;
-        try {
-          final j = jsonDecode(payload) as Map<String, dynamic>;
-          final t = (j['delta'] ?? j['t'] ?? j['text']) as String?;
-          if (t != null && t.isNotEmpty) yield t;
-          if (j['step_down'] == true) return;
-        } catch (_) {
-          // Ignore malformed keepalive lines.
-        }
-      }
+    if (res.statusCode != 200) {
+      debugPrint('online coach stepped down: HTTP ${res.statusCode}');
+      return;
     }
-  } catch (_) {
-    return; // offline / timeout: caller steps down
+    final lines = res
+        .timeout(const Duration(seconds: 15))
+        .transform(utf8.decoder)
+        .transform(const LineSplitter());
+    var event = '';
+    await for (final line in lines) {
+      if (line.startsWith('event:')) event = line.substring(6).trim();
+      if (!line.startsWith('data:')) continue;
+      final payload = line.substring(5).trim();
+      if (payload == '[DONE]') return;
+      final j = jsonDecode(payload) as Map<String, dynamic>;
+      if (j['step_down'] == true) {
+        debugPrint('online coach stepped down: ${j['error']}');
+        return;
+      }
+      // "sentence" events repeat the words the "delta" events already carried.
+      if (event == 'sentence') continue;
+      final text = j['text'] ?? j['t'] ?? j['delta'];
+      if (text is String && text.isNotEmpty) yield text;
+    }
+  } on IOException catch (e) {
+    debugPrint('online coach unreachable: ${e.runtimeType}');
+  } on TimeoutException {
+    debugPrint('online coach timed out');
+  } on FormatException {
+    debugPrint('online coach sent an unreadable reply');
   } finally {
     client.close(force: true);
   }

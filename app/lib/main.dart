@@ -2,11 +2,20 @@ import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:speech_to_text/speech_recognition_error.dart';
+import 'package:speech_to_text/speech_recognition_result.dart';
 import 'package:speech_to_text/speech_to_text.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 import 'coach.dart';
-import 'portrait.dart';
+import 'conversation.dart';
+import 'crisis_help.dart';
 import 'content.dart';
+import 'habits.dart';
+import 'home_page.dart';
+import 'safety.dart';
+import 'portrait.dart';
 import 'store.dart';
+import 'theme.dart';
 import 'voice_engine.dart';
 import 'voice_ladder.dart';
 import 'kokoro_voice.dart';
@@ -25,11 +34,7 @@ class SecondChanceApp extends StatelessWidget {
     return MaterialApp(
       title: 'Second Chance',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(
-            seedColor: const Color(0xFF0E7C66), brightness: Brightness.dark),
-      ),
+      theme: appTheme(),
       home: const Shell(),
     );
   }
@@ -43,11 +48,17 @@ class Shell extends StatefulWidget {
 
 class _ShellState extends State<Shell> {
   int tab = 0;
+  bool _startTalking = false;
   Map<String, dynamic> d = {...defaults(), ...Store.data};
   Future<void> save() async {
     await Store.save(d);
     if (mounted) setState(() {});
   }
+
+  void _open(int page, {bool talk = false}) => setState(() {
+        tab = page;
+        _startTalking = talk;
+      });
 
   DateTime? get soberStart =>
       d['soberStart'] == null ? null : DateTime.parse(d['soberStart']);
@@ -57,34 +68,26 @@ class _ShellState extends State<Shell> {
   @override
   Widget build(BuildContext context) {
     final pages = [
-      HomePage(d: d, save: save, soberDays: soberDays),
-      CoachPage(d: d, save: save, soberDays: soberDays),
+      HomePage(d: d, save: save, openCoach: () => _open(1, talk: true), soberDays: soberDays),
+      CoachPage(d: d, save: save, soberDays: soberDays, startTalking: _startTalking),
       JournalPage(d: d, save: save),
       CommunityPage(d: d, save: save, soberDays: soberDays),
       MorePage(d: d, save: save),
     ];
     return Scaffold(
       appBar: AppBar(
-        title: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('Second Chance', style: TextStyle(fontWeight: FontWeight.bold)),
-          Text('One day at a time. Together.', style: TextStyle(fontSize: 12)),
-        ]),
+        title: const FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text('Second Chance', style: TextStyle(fontFamily: displayFont, fontSize: 22))),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.emergency),
-            tooltip: 'Crisis help: call or text 988',
-            onPressed: () => showDialog(
-              context: context,
-              builder: (_) => AlertDialog(
-                title: const Text('You are not alone'),
-                content: const Text(
-                    'Call or text 988, the Suicide and Crisis Lifeline. Free, confidential, 24/7. '
-                    'If you might act on urges to hurt yourself, call 911.\n\n'
-                    'Second Chance is a peer companion, not a therapist, sponsor, or medical professional.'),
-                actions: [
-                  TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close')),
-                ],
-              ),
+          Padding(
+            padding: const EdgeInsets.only(right: 16),
+            child: FilledButton.icon(
+              style: FilledButton.styleFrom(
+                  backgroundColor: Palette.flare, foregroundColor: Palette.midnight),
+              icon: const Icon(Icons.call),
+              label: const Text('Help'),
+              onPressed: () => showCrisisHelp(context),
             ),
           ),
         ],
@@ -92,7 +95,7 @@ class _ShellState extends State<Shell> {
       body: pages[tab],
       bottomNavigationBar: NavigationBar(
         selectedIndex: tab,
-        onDestinationSelected: (i) => setState(() => tab = i),
+        onDestinationSelected: _open,
         destinations: const [
           NavigationDestination(icon: Icon(Icons.timer), label: 'Home'),
           NavigationDestination(icon: Icon(Icons.forum), label: 'Coach'),
@@ -105,228 +108,46 @@ class _ShellState extends State<Shell> {
   }
 }
 
-Widget card(BuildContext c, Widget child) => Card(
-      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      child: Padding(padding: const EdgeInsets.all(16), child: child),
-    );
-
-class HomePage extends StatefulWidget {
-  final Map<String, dynamic> d;
-  final Future<void> Function() save;
-  final int soberDays;
-  const HomePage({super.key, required this.d, required this.save, required this.soberDays});
-  @override
-  State<HomePage> createState() => _HomePageState();
-}
-
-class _HomePageState extends State<HomePage> {
-  Timer? _t;
-  @override
-  void initState() {
-    super.initState();
-    _t = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
-  }
-
-  @override
-  void dispose() {
-    _t?.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final d = widget.d;
-    final start = d['soberStart'] == null ? null : DateTime.parse(d['soberStart']);
-    final msg = dailyMessages[DateTime.now().dayOfYear % dailyMessages.length];
-    return ListView(children: [
-      card(context, Column(children: [
-        const Text('Sober time', style: TextStyle(fontSize: 16)),
-        if (start == null) ...[
-          const SizedBox(height: 8),
-          const Text('Set your sober start to begin the count-up.'),
-          const SizedBox(height: 12),
-          FilledButton(
-            onPressed: () async {
-              d['soberStart'] = DateTime.now().toIso8601String();
-              await widget.save();
-            },
-            child: const Text('Start now'),
-          ),
-          TextButton(
-            onPressed: () async {
-              final picked = await showDatePicker(
-                  context: context,
-                  initialDate: DateTime.now(),
-                  firstDate: DateTime(1950),
-                  lastDate: DateTime.now());
-              if (picked != null) {
-                d['soberStart'] = picked.toIso8601String();
-                await widget.save();
-              }
-            },
-            child: const Text('Pick my sober date'),
-          ),
-        ] else
-          Builder(builder: (_) {
-            final diff = DateTime.now().difference(start);
-            final days = diff.inDays;
-            final next = milestones.firstWhere((m) => m > days, orElse: () => days);
-            final money = (d['dailySpend'] as num? ?? 0) * days;
-            return Column(children: [
-              Text('$days', style: const TextStyle(fontSize: 64, fontWeight: FontWeight.bold)),
-              const Text('days sober'),
-              Text('${diff.inHours % 24}h ${diff.inMinutes % 60}m ${diff.inSeconds % 60}s'),
-              const SizedBox(height: 12),
-              LinearProgressIndicator(value: next == 0 ? 1 : (days / next).clamp(0, 1)),
-              Text('Next milestone: ${milestoneLabel(next)}'),
-              const SizedBox(height: 8),
-              Wrap(spacing: 16, children: [
-                Chip(label: Text('Money kept: \$${money.toStringAsFixed(0)}')),
-                Chip(label: Text('Cravings beaten: ${d['cravingsBeaten'] ?? 0}')),
-              ]),
-              const SizedBox(height: 8),
-              OutlinedButton(
-                onPressed: () async {
-                  d['cravingsBeaten'] = (d['cravingsBeaten'] ?? 0) + 1;
-                  await widget.save();
-                },
-                child: const Text('I beat a craving'),
-              ),
-            ]);
-          }),
-      ])),
-      card(context, Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('Today\'s message', style: TextStyle(fontWeight: FontWeight.bold)),
-        const SizedBox(height: 6),
-        Text(msg, style: const TextStyle(fontSize: 17)),
-      ])),
-      card(context, Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('Daily check-in', style: TextStyle(fontWeight: FontWeight.bold)),
-        const Text('How is today, honestly?'),
-        Wrap(spacing: 8, children: [
-          for (final mood in ['Great', 'Okay', 'Rough', 'Struggling'])
-            ActionChip(
-              label: Text(mood),
-              onPressed: () async {
-                (d['checkins'] as List).add(
-                    {'mood': mood, 'at': DateTime.now().toIso8601String()});
-                await widget.save();
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('Checked in: $mood. Proud of you for showing up.')));
-                }
-              },
-            ),
-        ]),
-      ])),
-      card(context, Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-          const Text('Trackers', style: TextStyle(fontWeight: FontWeight.bold)),
-          IconButton(
-            icon: const Icon(Icons.add),
-            onPressed: () async {
-              final ctrl = TextEditingController();
-              final name = await showDialog<String>(
-                context: context,
-                builder: (_) => AlertDialog(
-                  title: const Text('New tracker'),
-                  content: TextField(controller: ctrl, decoration: const InputDecoration(
-                      hintText: 'Example: No nicotine')),
-                  actions: [
-                    TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-                    FilledButton(
-                        onPressed: () => Navigator.pop(context, ctrl.text.trim()),
-                        child: const Text('Add')),
-                  ],
-                ),
-              );
-              if (name != null && name.isNotEmpty) {
-                (d['trackers'] as List).add(
-                    {'name': name, 'start': DateTime.now().toIso8601String()});
-                await widget.save();
-              }
-            },
-          ),
-        ]),
-        if ((d['trackers'] as List).isEmpty) const Text('Add trackers beside your main countdown.'),
-        for (final t in (d['trackers'] as List))
-          ListTile(
-            title: Text(t['name']),
-            subtitle: Text(
-                '${DateTime.now().difference(DateTime.parse(t['start'])).inDays} days'),
-          ),
-      ])),
-      if ((d['history'] as List).isNotEmpty)
-        card(context, Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('Streak history', style: TextStyle(fontWeight: FontWeight.bold)),
-          const Text('Earned days are never erased.'),
-          for (final h in (d['history'] as List).reversed)
-            ListTile(title: Text('${h['days']} days'), subtitle: Text('${h['start']} to ${h['end']}')),
-        ])),
-      Padding(
-        padding: const EdgeInsets.all(16),
-        child: OutlinedButton(
-          onPressed: start == null
-              ? null
-              : () async {
-                  final ok = await showDialog<bool>(
-                    context: context,
-                    builder: (_) => AlertDialog(
-                      title: const Text('Restart, no shame'),
-                      content: const Text(
-                          'A slip is an event, not your identity. Your streak will be saved to history and a new count begins now. Are you safe? If not, call or text 988.'),
-                      actions: [
-                        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Not yet')),
-                        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Restart')),
-                      ],
-                    ),
-                  );
-                  if (ok == true) {
-                    (d['history'] as List).add({
-                      'days': widget.soberDays,
-                      'start': d['soberStart'],
-                      'end': DateTime.now().toIso8601String(),
-                    });
-                    d['soberStart'] = DateTime.now().toIso8601String();
-                    await widget.save();
-                  }
-                },
-          child: const Text('I slipped, restart my count'),
-        ),
-      ),
-      const Padding(
-        padding: EdgeInsets.only(bottom: 24),
-        child: Center(child: Text('Designed and built by Timothy Lee Alderman\nFree forever. No paywall, no ads.',
-            textAlign: TextAlign.center, style: TextStyle(fontSize: 12))),
-      ),
-    ]);
-  }
-}
-
-extension on DateTime {
-  int get dayOfYear => difference(DateTime(year)).inDays;
-}
-
 class CoachPage extends StatefulWidget {
   final Map<String, dynamic> d;
   final Future<void> Function() save;
   final int soberDays;
-  const CoachPage({super.key, required this.d, required this.save, required this.soberDays});
+
+  /// Opened by a talk button: start listening without another tap.
+  final bool startTalking;
+  const CoachPage(
+      {super.key, required this.d, required this.save, required this.soberDays, this.startTalking = false});
   @override
   State<CoachPage> createState() => _CoachPageState();
 }
 
 class _CoachPageState extends State<CoachPage> {
-  final brain = LocalCoachBrain();
+  static const _keptMessages = 60;
+  static const _starters = [
+    'I am having a craving',
+    'Rough day',
+    'I slipped',
+    'I cannot sleep',
+    'I need a reason to keep going',
+  ];
   final voice = CompanionVoice();
-  bool _interrupt = false;
+
+  /// Goes up with every new message, interruption and stop, so a reply that
+  /// is still arriving knows it is no longer the one being waited for.
+  int _turn = 0;
+  int _micFailures = 0;
+
+  /// Closes the microphone when nobody has said a word for this long.
+  static const _quietLimit = Duration(minutes: 5);
+  Timer? _quiet;
+  late final AppLifecycleListener _lifecycle;
   final stt = SpeechToText();
   final input = TextEditingController();
-  final msgs = <Map<String, String>>[];
+  final scroll = ScrollController();
   bool conversationOn = false;
   bool listening = false;
   bool speaking = false;
-  String status = 'Tap Talk and just talk. I will listen, answer out loud, and keep listening until you stop.';
+  String status = 'Tap Talk once, then just talk. I keep listening until you tap Stop.';
   bool? naturalDownloaded;
   double? downloadProgress;
   bool _promptShown = false;
@@ -339,12 +160,20 @@ class _CoachPageState extends State<CoachPage> {
   int _fillerIx = 0;
 
   Map<String, dynamic> get coach => (widget.d['coach'] as Map).cast<String, dynamic>();
+  List<dynamic> get msgs => widget.d['chat'] as List;
 
   @override
   void initState() {
     super.initState();
     voice.init(coach);
-    _checkNaturalVoice(autoPromptOnWifi: true);
+    _scrollToEnd();
+    _checkNaturalVoice(autoPromptOnWifi: !widget.startTalking);
+    _lifecycle = AppLifecycleListener(onHide: () {
+      if (conversationOn) _endConversation('I stopped listening when you left the app. Tap Talk to pick it back up.');
+    });
+    if (widget.startTalking) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => toggleConversation());
+    }
   }
 
   Future<void> _checkNaturalVoice({bool autoPromptOnWifi = false}) async {
@@ -409,91 +238,149 @@ class _CoachPageState extends State<CoachPage> {
   @override
   void dispose() {
     conversationOn = false;
-    stt.stop();
+    _turn++;
+    _quiet?.cancel();
+    _lifecycle.dispose();
+    _keepScreenOn(false);
+    stt.cancel();
+    bargeIn.stop();
     voice.stop();
+    input.dispose();
+    scroll.dispose();
     super.dispose();
   }
 
-  CoachContext get _ctx => CoachContext(
-        widget.d['name'] ?? '',
-        coach['name'] ?? 'Sam',
-        coach['personality'] ?? 'Gentle',
-        widget.soberDays,
-        callsYou: coach['callsYou'] ?? '',
-        talkStyle: coach['talkStyle'] ?? '',
-        story: coach['story'] ?? '',
-        traits: ((coach['traits'] as List?) ?? []).map((e) => '$e').toList(),
-      );
+  CoachContext get _ctx {
+    final about = widget.d['aboutMe'] as Map;
+    final mine = msgs.where((m) => m['who'] == 'me');
+    return CoachContext(
+      widget.d['name'] ?? '',
+      coach['name'] ?? 'Sam',
+      coach['personality'] ?? 'Gentle',
+      widget.soberDays,
+      callsYou: coach['callsYou'] ?? '',
+      talkStyle: coach['talkStyle'] ?? '',
+      story: coach['story'] ?? '',
+      traits: ((coach['traits'] as List?) ?? []).map((e) => '$e').toList(),
+      why: about['why'] ?? '',
+      triggers: about['triggers'] ?? '',
+      helps: about['helps'] ?? '',
+      lastSaid: mine.isEmpty ? '' : mine.last['text'],
+      turn: mine.length,
+    );
+  }
 
-  Future<void> send(String text, {bool fromVoice = false}) async {
-    if (text.trim().isEmpty) return;
-    _interrupt = false;
-    setState(() => msgs.add({'who': 'me', 'text': text.trim()}));
+  Future<void> send(String text) async {
+    final said = text.trim();
+    if (said.isEmpty) return;
+    final turn = ++_turn;
+    bool current() => mounted && turn == _turn;
+    final ctx = _ctx;
+    final persona = PersonaPacket(
+        ctx, [for (final m in msgs) {'who': '${m['who']}', 'text': '${m['text']}'}]);
+    final wantSpeak = coach['speak'] == true || conversationOn;
+    final install = installId(widget.d);
+    final reply = <String, dynamic>{'who': 'coach', 'text': ''};
     input.clear();
-    final wantSpeak = coach['speak'] == true || fromVoice;
-    final offlineOnly = coach['offlineOnly'] == true;
-    var reply = '';
-    // Rung 1: cloud brain streamed sentence by sentence. Crisis stays local.
-    if (!offlineOnly && !isCrisis(text)) {
-      final persona = PersonaPacket(_ctx,
-          msgs.map((m) => {'who': m['who']!, 'text': m['text']!}).toList());
-      final chunker = SentenceChunker();
-      final spoken = <Future<void>>[];
-      var firstAudioQueued = false;
-      // Filler if first audio is not ready in ~700ms. Never on crisis
-      // (crisis never reaches the cloud path). Serial queue keeps order.
-      final fillerTimer = wantSpeak
-          ? Timer(const Duration(milliseconds: 700), () {
-              if (!firstAudioQueued && !_interrupt && mounted) {
-                spoken.add(voice.speak(_fillers[_fillerIx++ % _fillers.length]));
-              }
-            })
-          : null;
-      if (wantSpeak && conversationOn) {
-        bargeIn.start(onBargeIn: () { if (speaking) interrupt(); });
+    _quiet?.cancel();
+    _quiet = null;
+    if (listening) {
+      listening = false;
+      stt.cancel();
+    }
+    // Not awaited: the words on screen never wait for the audio player.
+    voice.stop();
+    setState(() {
+      msgs.add({'who': 'me', 'text': said});
+      status = '${coach['name']} is thinking...';
+      speaking = wantSpeak;
+    });
+    _scrollToEnd();
+    await widget.save();
+
+    final chunker = SentenceChunker();
+    final spoken = <Future<void>>[];
+    Timer? filler;
+    if (wantSpeak && safetyKind(said) == null) {
+      filler = Timer(const Duration(milliseconds: 1500), () {
+        if (current()) spoken.add(voice.speak(_fillers[_fillerIx++ % _fillers.length]));
+      });
+    }
+    if (conversationOn) bargeIn.start(onBargeIn: () { if (speaking) interrupt(); });
+    ReplySource? source;
+    await for (final part in coachReply(
+      text: said,
+      ctx: ctx,
+      cloud: coach['offlineOnly'] == true
+          ? null
+          : (t) => cloudCoachTokens(input: t, persona: persona, install: install),
+    )) {
+      if (!current()) break;
+      if (source == null) {
+        msgs.add(reply);
+        if (part.source == ReplySource.safety) reply['safety'] = true;
       }
-      if (wantSpeak && mounted) {
-        setState(() { speaking = true; status = '${coach['name']} is talking... tap Interrupt to cut in.'; });
-      }
-      await for (final token in cloudCoachSentences(
-          input: text, persona: persona, install: installId(widget.d))) {
-        if (_interrupt) break;
-        reply += token;
-        if (wantSpeak) {
-          for (final sentence in chunker.add(token)) {
-            firstAudioQueued = true;
-            spoken.add(voice.speak(sentence));
-          }
+      source = part.source;
+      setState(() {
+        reply['text'] += part.text;
+        status = switch (part.source) {
+          ReplySource.phone => 'Answered by the coach on this phone.',
+          _ when bargeIn.active => 'Just start talking to cut in.',
+          _ => wantSpeak ? 'Tap Interrupt to cut in.' : 'Your turn.',
+        };
+      });
+      _scrollToEnd();
+      if (wantSpeak) {
+        for (final chunk in chunker.add(part.text)) {
+          filler?.cancel();
+          spoken.add(voice.speak(chunk));
         }
       }
-      final tail = chunker.flush();
-      if (wantSpeak && tail != null && !_interrupt) spoken.add(voice.speak(tail));
-      fillerTimer?.cancel();
-      if (spoken.isNotEmpty) await Future.wait(spoken);
-      await bargeIn.stop();
-      if (mounted) setState(() => speaking = false);
     }
-    // Rung 3 floor: local coach, same voice, invisible step-down.
-    if (reply.trim().isEmpty) {
-      reply = await brain.reply(text, _ctx);
-      if (wantSpeak && !_interrupt) {
-        if (mounted) setState(() { speaking = true; status = '${coach['name']} is talking... tap Interrupt to cut in.'; });
-        await voice.applyChoice(coach);
-        await voice.speak(reply);
-        if (mounted) setState(() => speaking = false);
-      }
-    }
-    if (!mounted) return;
-    setState(() => msgs.add({'who': 'coach', 'text': reply.trim()}));
+    filler?.cancel();
+    reply['text'] = '${reply['text']}'.trim();
+    if (msgs.length > _keptMessages) msgs.removeRange(0, msgs.length - _keptMessages);
+    await Store.save(widget.d);
+    final tail = chunker.flush();
+    if (wantSpeak && tail != null && current()) spoken.add(voice.speak(tail));
+    await Future.wait(spoken);
+    if (!current()) return;
+    await bargeIn.stop();
+    if (!current()) return;
+    setState(() => speaking = false);
+    await _listen();
+  }
+
+  void _scrollToEnd() => WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (scroll.hasClients) scroll.jumpTo(scroll.position.maxScrollExtent);
+      });
+
+  Future<void> _clearChat() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Clear this conversation?'),
+        content: const Text('Your coach forgets what was said here. What you wrote in Design your coach stays.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Keep it')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Clear')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    _turn++;
+    voice.stop();
+    msgs.clear();
     await widget.save();
+    if (mounted) setState(() => speaking = false);
   }
 
   Future<void> interrupt() async {
-    _interrupt = true;
+    _turn++;
     await bargeIn.stop();
     await voice.stop();
     if (mounted) setState(() { speaking = false; status = 'Okay, I am listening.'; });
-    if (conversationOn) _listenOnce();
+    await _listen();
   }
 
   /// Talk button: triggers the Android microphone permission request through
@@ -501,27 +388,13 @@ class _CoachPageState extends State<CoachPage> {
   /// coach answers out loud, listen again, until Stop.
   Future<void> toggleConversation() async {
     if (conversationOn) {
-      setState(() {
-        conversationOn = false;
-        listening = false;
-        status = 'Conversation stopped. Tap Talk anytime.';
-      });
-      await stt.stop();
-      await voice.stop();
+      await _endConversation('Conversation stopped. Tap Talk anytime.');
       return;
     }
-    final available = await stt.initialize(
-      onError: (e) {
-        if (mounted && conversationOn) {
-          setState(() => status = 'Microphone hiccup (${e.errorMsg}). Tap Talk to try again, or type below.');
-        }
-      },
-      onStatus: (s) {
-        if (mounted && s == 'notListening' && conversationOn && !speaking && !listening) {
-          _listenOnce();
-        }
-      },
-    );
+    final available = await stt.initialize();
+    // The plugin is shared by every page and keeps its first listeners.
+    stt.errorListener = _onMicError;
+    stt.statusListener = _onMicStatus;
     if (!available) {
       if (mounted) {
         setState(() => status =
@@ -538,81 +411,171 @@ class _CoachPageState extends State<CoachPage> {
       final proceed = await _promptNaturalVoice();
       if (!proceed || !mounted) return;
     }
+    _micFailures = 0;
     setState(() => conversationOn = true);
-    await _listenOnce();
+    _keepScreenOn(true);
+    KokoroVoice.ensureVadModel();
+    await _listen();
   }
 
-  Future<void> _listenOnce() async {
-    if (!conversationOn || !mounted || listening) return;
+  /// The phone going to sleep would end the talk.
+  Future<void> _keepScreenOn(bool on) async {
+    try {
+      await WakelockPlus.toggle(enable: on);
+    } on PlatformException catch (e) {
+      debugPrint('keep screen on failed: ${e.code}');
+    }
+  }
+
+  Future<void> _endConversation(String message) async {
+    _turn++;
+    setState(() {
+      conversationOn = false;
+      listening = false;
+      speaking = false;
+      status = message;
+    });
+    _quiet?.cancel();
+    _quiet = null;
+    _keepScreenOn(false);
+    await stt.cancel();
+    await bargeIn.stop();
+    await voice.stop();
+  }
+
+  Future<void> _listenAgain(Duration wait) async {
+    setState(() => listening = false);
+    await Future.delayed(wait);
+    await _listen();
+  }
+
+  /// Android closes the microphone by itself after a few quiet seconds.
+  void _onMicStatus(String s) {
+    if (mounted && s == SpeechToText.doneStatus && listening) {
+      _listenAgain(const Duration(milliseconds: 300));
+    }
+  }
+
+  /// Silence is not a failure, though Android reports it as an error.
+  void _onMicError(SpeechRecognitionError e) {
+    if (!mounted || !conversationOn || speaking) return;
+    if (e.errorMsg == 'error_no_match' || e.errorMsg == 'error_speech_timeout') {
+      _listenAgain(const Duration(milliseconds: 300));
+    } else {
+      _micFailed(e.errorMsg);
+    }
+  }
+
+  void _micFailed(String why) {
+    if (++_micFailures > 3 || why == 'error_permission') {
+      _endConversation('Microphone hiccup ($why). Tap Talk to try again, or type below.');
+    } else {
+      _listenAgain(const Duration(seconds: 1));
+    }
+  }
+
+  Future<void> _listen() async {
+    if (!mounted || !conversationOn || listening || speaking) return;
+    _quiet ??= Timer(_quietLimit,
+        () => _endConversation('I stopped listening because it got quiet. Tap Talk when you are ready.'));
     setState(() {
       listening = true;
-      status = 'Listening... talk to ${coach['name']}.';
+      status = 'Your turn. Take your time, ${coach['name']} is listening.';
     });
-    await stt.listen(
-      listenOptions: SpeechListenOptions(
-        listenFor: const Duration(minutes: 2),
-        pauseFor: const Duration(milliseconds: 1200),
-        partialResults: true,
-      ),
-      onResult: (r) async {
-        input.text = r.recognizedWords;
-        if (!r.finalResult) return;
-        setState(() => listening = false);
-        if (r.recognizedWords.trim().isEmpty) {
-          if (conversationOn) _listenOnce();
-          return;
-        }
-        await send(r.recognizedWords, fromVoice: true);
-        if (conversationOn && mounted) {
-          setState(() => status = 'Your turn. I am listening.');
-          await _listenOnce();
-        }
-      },
-    );
+    try {
+      // The plugin leaves the timers of the last listen running otherwise.
+      await stt.cancel();
+      if (!mounted || !listening) return;
+      await stt.listen(
+        listenOptions: SpeechListenOptions(
+          listenFor: const Duration(minutes: 2),
+          pauseFor: const Duration(seconds: 10),
+          partialResults: true,
+        ),
+        onResult: _onHeard,
+      );
+    } on ListenFailedException catch (e) {
+      debugPrint('listen failed: ${e.message}');
+      if (mounted && conversationOn) _micFailed('${e.message}');
+    }
+  }
+
+  void _onHeard(SpeechRecognitionResult r) {
+    if (!mounted || !conversationOn || !listening) return;
+    _micFailures = 0;
+    _quiet?.cancel();
+    _quiet = null;
+    input.text = r.recognizedWords;
+    if (!r.finalResult) {
+      // Plenty of time to start talking, a shorter pause to finish.
+      if (stt.isListening) stt.changePauseFor(const Duration(milliseconds: 1800));
+      return;
+    }
+    if (r.recognizedWords.trim().isEmpty) {
+      _listenAgain(const Duration(milliseconds: 300));
+      return;
+    }
+    setState(() => listening = false);
+    send(r.recognizedWords);
   }
 
   @override
   Widget build(BuildContext context) {
     return Column(children: [
-      card(context, Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        CoachPortrait(coach: coach, size: 88),
+      card(context, Row(children: [
+        CoachPortrait(coach: coach, size: 56),
         const SizedBox(width: 12),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(coach['name'] ?? 'Sam',
-              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-          Text(
-            [
-              if ((coach['traits'] as List?)?.isNotEmpty ?? false)
-                (coach['traits'] as List).join(' · '),
-              coach['talkStyle'] ?? '',
-            ].where((e) => '$e'.isNotEmpty).join('\n'),
-            style: const TextStyle(fontSize: 12),
-          ),
-          const Text('Peer sober coach. Not a therapist or sponsor. Crisis: 988.',
-              style: TextStyle(fontSize: 12)),
+              style: headingStyle),
+          const Text('AI peer coach. Not a therapist or sponsor. Crisis: 988.',
+              style: TextStyle(fontSize: 14)),
         ])),
+        if (msgs.isNotEmpty)
+          IconButton(
+            icon: const Icon(Icons.delete_outline),
+            tooltip: 'Clear this conversation',
+            onPressed: _clearChat,
+          ),
         IconButton(
           icon: const Icon(Icons.tune),
           tooltip: 'Design your coach',
           onPressed: () async {
             await Navigator.push(context,
                 MaterialPageRoute(builder: (_) => CoachSettings(d: widget.d, save: widget.save)));
+            await voice.applyChoice(coach);
             if (mounted) setState(() {});
           },
         ),
       ])),
       Expanded(
         child: msgs.isEmpty
-            ? Center(child: Padding(
+            ? Center(child: SingleChildScrollView(
                 padding: const EdgeInsets.all(24),
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  CoachPortrait(coach: coach, size: 140),
+                  Container(
+                    padding: const EdgeInsets.all(6),
+                    decoration: const BoxDecoration(color: Palette.brass, shape: BoxShape.circle),
+                    child: ClipOval(child: CoachPortrait(coach: coach, size: 150)),
+                  ),
                   const SizedBox(height: 14),
                   Text(
-                      'Hey${(coach['callsYou'] ?? '').toString().isEmpty ? '' : ' ${coach['callsYou']}'}, I am ${coach['name']}. Tap Talk and talk to me like a person. I will answer out loud and keep listening.',
+                      'Hey${(coach['callsYou'] ?? '').toString().isEmpty ? '' : ' ${coach['callsYou']}'}, I am ${coach['name']}. Tap Talk once and talk to me like a person. I answer out loud and keep listening.',
                       textAlign: TextAlign.center),
+                  const SizedBox(height: 14),
+                  Wrap(spacing: 8, alignment: WrapAlignment.center, children: [
+                    for (final s in _starters) ActionChip(label: Text(s), onPressed: () => send(s)),
+                  ]),
+                  const SizedBox(height: 14),
+                  Text(
+                      coach['offlineOnly'] == true
+                          ? 'Offline: nothing you say here leaves this phone.'
+                          : 'When you are online, what you say here goes to an AI service that writes the reply. '
+                              'It is not stored there. To keep everything on this phone, turn on offline in Design your coach.',
+                      textAlign: TextAlign.center, style: const TextStyle(fontSize: 14)),
                 ])))
             : ListView.builder(
+                controller: scroll,
                 padding: const EdgeInsets.all(16),
                 itemCount: msgs.length,
                 itemBuilder: (_, i) {
@@ -636,7 +599,15 @@ class _CoachPageState extends State<CoachPage> {
                               : Theme.of(context).colorScheme.surfaceContainerHighest,
                           borderRadius: BorderRadius.circular(16),
                         ),
-                        child: Text(m['text']!),
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text(m['text'],
+                              style: TextStyle(
+                                  fontSize: 17, color: mine ? Palette.midnight : Palette.bone)),
+                          if (m['safety'] == true) ...[
+                            const SizedBox(height: 8),
+                            const CrisisButtons(),
+                          ],
+                        ]),
                       )),
                     ],
                   );
@@ -647,12 +618,11 @@ class _CoachPageState extends State<CoachPage> {
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
           child: Card(
-            color: Theme.of(context).colorScheme.errorContainer,
             child: Padding(
               padding: const EdgeInsets.all(12),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 const Text('Natural voice not downloaded yet',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                    style: headingStyle),
                 Text(downloadProgress != null
                     ? 'Downloading natural voice... ${(downloadProgress! * 100).round()}%'
                     : 'Right now your coach sounds like a robot. Download the '
@@ -676,34 +646,39 @@ class _CoachPageState extends State<CoachPage> {
             naturalDownloaded == null
                 ? status
                 : '$status\n${voice.statusLine}',
-            style: const TextStyle(fontSize: 12),
+            style: const TextStyle(fontSize: 14),
             textAlign: TextAlign.center),
       ),
       Padding(
-        padding: const EdgeInsets.all(12),
-        child: Row(children: [
-          FilledButton.icon(
-            onPressed: toggleConversation,
-            icon: Icon(conversationOn ? Icons.stop : Icons.mic),
-            label: Text(conversationOn ? 'Stop' : 'Talk'),
-          ),
-          if (speaking) ...[
-            const SizedBox(width: 8),
-            OutlinedButton.icon(
-              onPressed: interrupt,
-              icon: const Icon(Icons.front_hand),
-              label: const Text('Interrupt'),
-            ),
-          ],
-          const SizedBox(width: 8),
-          Expanded(child: TextField(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+        child: Column(children: [
+          Row(children: [
+            Expanded(child: SizedBox(height: 60, child: FilledButton.icon(
+              onPressed: toggleConversation,
+              style: FilledButton.styleFrom(
+                  textStyle: const TextStyle(fontFamily: displayFont, fontSize: 20)),
+              icon: Icon(conversationOn ? Icons.stop : Icons.mic, size: 28),
+              label: Text(conversationOn ? 'Stop' : 'Talk'),
+            ))),
+            if (speaking) ...[
+              const SizedBox(width: 10),
+              SizedBox(height: 60, child: OutlinedButton.icon(
+                onPressed: interrupt,
+                icon: const Icon(Icons.front_hand),
+                label: const Text('Interrupt'),
+              )),
+            ],
+          ]),
+          const SizedBox(height: 10),
+          TextField(
             controller: input,
+            textInputAction: TextInputAction.send,
             decoration: InputDecoration(
                 hintText: listening ? 'Listening...' : 'Or type to ${coach['name']}...',
-                border: const OutlineInputBorder()),
+                suffixIcon: IconButton(
+                    onPressed: () => send(input.text), tooltip: 'Send', icon: const Icon(Icons.send))),
             onSubmitted: (v) => send(v),
-          )),
-          IconButton(onPressed: () => send(input.text), icon: const Icon(Icons.send)),
+          ),
         ]),
       ),
     ]);
@@ -734,36 +709,79 @@ class _CoachSettingsState extends State<CoachSettings> {
       if (mounted) setState(() {});
     }
 
-    Widget swatches(String label, List<int> colors, String key) => Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(label),
-            Wrap(spacing: 8, children: [
-              for (var i = 0; i < colors.length; i++)
-                GestureDetector(
-                  onTap: () => set(key, i),
+    final look = AvatarLook.of(coach);
+    Future<void> wear(AvatarLook next) => set('look', next.toJson());
+
+    /// One row of choices for a part: a small picture of the person wearing
+    /// each one, or a dot when the part is only a color.
+    Widget picker(String label, String part, {Map<Object, Color>? colors}) {
+      final options = AvatarLook.choices[part]!;
+      final size = colors == null ? 76.0 : 48.0;
+      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('$label: ${options[look[part]]}'),
+        const SizedBox(height: 6),
+        SizedBox(
+          height: size,
+          child: ListView(scrollDirection: Axis.horizontal, children: [
+            for (final MapEntry(key: option, value: name) in options.entries)
+              Semantics(
+                label: '$label: $name',
+                button: true,
+                selected: look[part] == option,
+                excludeSemantics: true,
+                child: GestureDetector(
+                  onTap: () => wear(look.change(part, option)),
                   child: Container(
-                    width: 36, height: 36,
-                    decoration: BoxDecoration(
-                      color: Color(colors[i]),
-                      shape: BoxShape.circle,
+                    width: size,
+                    margin: const EdgeInsets.only(right: 10),
+                    foregroundDecoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(size * (colors == null ? 0.18 : 0.5)),
                       border: Border.all(
-                          color: coach[key] == i ? Colors.white : Colors.transparent, width: 3),
+                          color: look[part] == option ? Palette.brass : Palette.seam,
+                          width: look[part] == option ? 4 : 1),
                     ),
+                    child: colors == null
+                        ? AvatarView(look: look.change(part, option), size: size, label: name)
+                        : DecoratedBox(
+                            decoration: BoxDecoration(color: colors[option], shape: BoxShape.circle)),
                   ),
                 ),
-            ]),
-            const SizedBox(height: 12),
-          ],
-        );
+              ),
+          ]),
+        ),
+        const SizedBox(height: 14),
+      ]);
+    }
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Design your coach')),
-      body: ListView(padding: const EdgeInsets.all(16), children: [
-        Center(child: CoachPortrait(coach: coach, size: 180)),
-        const SizedBox(height: 8),
-        const Center(child: Text('Design a person you feel comfortable talking to. Change anything, anytime.')),
-        const SizedBox(height: 16),
+      appBar: AppBar(title: const Text('Design your coach', style: headingStyle)),
+      body: Column(children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+          child: Row(children: [
+            CoachPortrait(key: const Key('coach-preview'), coach: coach, size: 168),
+            const SizedBox(width: 14),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('Design someone you feel good talking to.'),
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                onPressed: () => wear(AvatarLook.surprise(Random())),
+                icon: const Icon(Icons.casino),
+                label: const Text('Surprise me'),
+              ),
+            ])),
+          ]),
+        ),
+        Expanded(child: ListView(padding: const EdgeInsets.all(16), children: [
+        picker('Face', 'face'),
+        picker('Skin tone', 'skin', colors: AvatarLook.skinColors),
+        picker('Hair', 'hair'),
+        picker('Hair color', 'hairColor', colors: AvatarLook.hairColors),
+        picker('Facial hair', 'beard'),
+        picker('Eyes', 'eyes', colors: AvatarLook.eyeColors),
+        picker('Glasses', 'glasses'),
+        picker('Clothes', 'top'),
+        picker('Clothes color', 'topColor', colors: AvatarLook.topColors),
         TextFormField(
           initialValue: coach['name'],
           decoration: const InputDecoration(labelText: 'Their name', border: OutlineInputBorder()),
@@ -778,31 +796,8 @@ class _CoachSettingsState extends State<CoachSettings> {
           onChanged: (v) => set('callsYou', v),
         ),
         const SizedBox(height: 16),
-        swatches('Skin tone', CoachPortrait.skins, 'skin'),
-        const Text('Hair style'),
-        Wrap(spacing: 8, children: [
-          for (final h in CoachPortrait.hairStyles)
-            ChoiceChip(
-              label: Text(h),
-              selected: coach['hairStyle'] == h,
-              onSelected: (_) => set('hairStyle', h),
-            ),
-        ]),
-        const SizedBox(height: 12),
-        swatches('Hair color', CoachPortrait.hairColors, 'hairColor'),
-        swatches('Shirt color', CoachPortrait.shirts, 'shirt'),
-        SwitchListTile(
-          title: const Text('Glasses'),
-          value: coach['glasses'] == true,
-          onChanged: (v) => set('glasses', v),
-        ),
-        SwitchListTile(
-          title: const Text('Beard'),
-          value: coach['beard'] == true,
-          onChanged: (v) => set('beard', v),
-        ),
         const SizedBox(height: 8),
-        const Text('Personality', style: TextStyle(fontWeight: FontWeight.bold)),
+        const Text('Personality', style: headingStyle),
         Wrap(spacing: 8, children: [
           for (final p in ['Gentle', 'Direct', 'Humorous'])
             ChoiceChip(
@@ -812,7 +807,7 @@ class _CoachSettingsState extends State<CoachSettings> {
             ),
         ]),
         const SizedBox(height: 12),
-        const Text('Traits', style: TextStyle(fontWeight: FontWeight.bold)),
+        const Text('Traits', style: headingStyle),
         Wrap(spacing: 8, children: [
           for (final t in traitOptions)
             FilterChip(
@@ -844,6 +839,28 @@ class _CoachSettingsState extends State<CoachSettings> {
               border: OutlineInputBorder()),
           onChanged: (v) => set('story', v),
         ),
+        const SizedBox(height: 20),
+        const Text('What your coach remembers about you', style: headingStyle),
+        const Text('All optional. Kept on this phone, and sent along with your messages when your coach is online.',
+            style: TextStyle(fontSize: 14)),
+        for (final (key, label, hint) in const [
+          ('why', 'Why I am doing this', 'Example: my daughter, my health, waking up clear'),
+          ('triggers', 'What sets me off', 'Example: payday, arguments, being alone at night'),
+          ('helps', 'What helps me', 'Example: a walk, calling Mike, a cold shower'),
+        ]) ...[
+          const SizedBox(height: 12),
+          TextFormField(
+            initialValue: (widget.d['aboutMe'] as Map)[key],
+            maxLength: 300,
+            maxLines: null,
+            decoration: InputDecoration(
+                labelText: label, hintText: hint, border: const OutlineInputBorder()),
+            onChanged: (v) async {
+              (widget.d['aboutMe'] as Map)[key] = v.trim();
+              await widget.save();
+            },
+          ),
+        ],
         const SizedBox(height: 16),
         Text('Voice speed: ${(coach['voiceRate'] as num? ?? 0.5).toStringAsFixed(2)}'),
         Slider(
@@ -861,7 +878,7 @@ class _CoachSettingsState extends State<CoachSettings> {
           onChanged: (v) => set('speak', v),
         ),
         const SizedBox(height: 8),
-        const Text('Their voice', style: TextStyle(fontWeight: FontWeight.bold)),
+        const Text('Their voice', style: headingStyle),
         Wrap(spacing: 8, children: [
           for (final v in CompanionVoice.voiceChoices)
             ChoiceChip(
@@ -883,6 +900,7 @@ class _CoachSettingsState extends State<CoachSettings> {
           decoration: const InputDecoration(labelText: 'Your first name (optional)', border: OutlineInputBorder()),
           onChanged: (v) async { widget.d['name'] = v; await widget.save(); },
         ),
+        ])),
       ]),
     );
   }
@@ -951,12 +969,19 @@ class JournalPage extends StatefulWidget {
 
 class _JournalPageState extends State<JournalPage> {
   final stt = SpeechToText();
-  final text = TextEditingController();
+  late final text = TextEditingController(text: widget.d['journalDraft'])
+    ..addListener(_keepDraft);
   bool listening = false;
   int secondsLeft = 600;
   Timer? timer;
 
   String get prompt => journalPrompts[DateTime.now().dayOfYear % journalPrompts.length];
+
+  void _keepDraft() {
+    if (widget.d['journalDraft'] == text.text) return;
+    widget.d['journalDraft'] = text.text;
+    Store.save(widget.d);
+  }
 
   void startTimer() {
     timer?.cancel();
@@ -969,7 +994,13 @@ class _JournalPageState extends State<JournalPage> {
 
   Future<void> listen() async {
     if (listening) { await stt.stop(); setState(() => listening = false); return; }
-    if (!await stt.initialize()) {
+    final ready = await stt.initialize();
+    // The plugin is shared by every page and keeps its first listeners.
+    stt.errorListener = null;
+    stt.statusListener = (s) {
+      if (mounted && s != SpeechToText.listeningStatus) setState(() => listening = false);
+    };
+    if (!ready) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
             content: Text('Voice is not available here. Type your entry instead.')));
@@ -977,9 +1008,13 @@ class _JournalPageState extends State<JournalPage> {
       return;
     }
     setState(() => listening = true);
+    // Talking again adds to the entry instead of replacing it.
+    final before = text.text.trim();
     await stt.listen(
-      listenFor: const Duration(minutes: 10),
-      onResult: (r) => setState(() => text.text = r.recognizedWords),
+      listenOptions: SpeechListenOptions(listenFor: const Duration(minutes: 10)),
+      onResult: (r) {
+        if (mounted) text.text = [before, r.recognizedWords].where((t) => t.isNotEmpty).join(' ');
+      },
     );
   }
 
@@ -999,11 +1034,9 @@ class _JournalPageState extends State<JournalPage> {
 
   Future<void> review() async {
     if (text.text.trim().isEmpty) return;
-    if (isCrisis(text.text)) {
-      await showDialog(context: context, builder: (_) => const AlertDialog(
-        title: Text('Please reach out now'),
-        content: Text(crisisReply),
-      ));
+    final danger = safetyKind(text.text);
+    if (danger != null) {
+      await showCrisisHelp(context, title: 'Please reach out now', text: safetyReply(danger));
     }
     final s = structure(text.text.trim());
     if (!mounted) return;
@@ -1041,23 +1074,26 @@ class _JournalPageState extends State<JournalPage> {
   }
 
   @override
-  void dispose() { timer?.cancel(); super.dispose(); }
+  void dispose() {
+    timer?.cancel();
+    stt.stop();
+    text.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final entries = widget.d['journal'] as List;
     return ListView(children: [
       card(context, Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('Ten-minute verbal journal', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
+        const Text('Ten-minute verbal journal', style: headingStyle),
         const Text('Private. Stays on this phone. Talk it out, review it, then save.'),
         const SizedBox(height: 10),
         Text(prompt, style: const TextStyle(fontSize: 16, fontStyle: FontStyle.italic)),
         const SizedBox(height: 10),
-        Row(children: [
+        Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
           Chip(label: Text('${secondsLeft ~/ 60}:${(secondsLeft % 60).toString().padLeft(2, '0')}')),
-          const SizedBox(width: 8),
           OutlinedButton(onPressed: startTimer, child: const Text('Start 10:00')),
-          const SizedBox(width: 8),
           FilledButton.icon(
             onPressed: listen,
             icon: Icon(listening ? Icons.stop : Icons.mic),
@@ -1140,9 +1176,9 @@ class _CommunityPageState extends State<CommunityPage> {
       }
       return;
     }
-    if (isCrisis(body) && mounted) {
-      await showDialog(context: context, builder: (_) => const AlertDialog(
-        title: Text('Before you post'), content: Text(crisisReply)));
+    final danger = safetyKind(body);
+    if (danger != null && mounted) {
+      await showCrisisHelp(context, title: 'Before you post', text: safetyReply(danger));
     }
     final item = {
       'id': DateTime.now().microsecondsSinceEpoch.toString(),
@@ -1176,9 +1212,14 @@ class _CommunityPageState extends State<CommunityPage> {
         .toList();
     return ListView(children: [
       card(context, Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('Sober community', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
+        const Text('Sober community', style: headingStyle),
         const Text('Pseudonym by default. City level only, never your exact location. '
             'Be kind, no selling or sourcing, no medical advice. Block anyone, silently, anytime.'),
+        const SizedBox(height: 10),
+        const Text('Heads up: the shared community is not connected yet. Posts and invites are saved on '
+            'this phone only. Nobody else can see them. If you need somebody now, talk to your coach, '
+            'call someone you trust, or call or text 988.',
+            style: TextStyle(fontWeight: FontWeight.bold)),
         const SizedBox(height: 10),
         TextFormField(
           initialValue: c['handle'],
@@ -1223,13 +1264,13 @@ class _CommunityPageState extends State<CommunityPage> {
         ]),
       ),
       const Padding(padding: EdgeInsets.fromLTRB(16, 16, 16, 0),
-          child: Text('Open invites and events', style: TextStyle(fontWeight: FontWeight.bold))),
+          child: Text('Open invites and events', style: headingStyle)),
       if (invites.isEmpty)
         const Padding(padding: EdgeInsets.all(16),
             child: Text('Nothing yet. Having a hard time? Post an open invite for dinner, coffee, or a walk. Whoever wants to come can show up.')),
       for (final p in invites) _postCard(p, isInvite: true),
       const Padding(padding: EdgeInsets.fromLTRB(16, 16, 16, 0),
-          child: Text('Feed', style: TextStyle(fontWeight: FontWeight.bold))),
+          child: Text('Feed', style: headingStyle)),
       if (posts.isEmpty)
         const Padding(padding: EdgeInsets.all(16),
             child: Text('Your feed is quiet. Post your first win, or ask for support.')),
@@ -1251,12 +1292,6 @@ class _CommunityPageState extends State<CommunityPage> {
               ),
             ),
         ])),
-      const Padding(
-        padding: EdgeInsets.all(16),
-        child: Text('Community data is local-first on this phone in this build. '
-            'The backend interface is ready for a free-tier hosted community so people can connect across phones, still free forever.',
-            style: TextStyle(fontSize: 12)),
-      ),
     ]);
   }
 
@@ -1306,7 +1341,7 @@ class _CommunityPageState extends State<CommunityPage> {
             ),
         ]),
       if ((p['replies'] as List).isNotEmpty)
-        Text((p['replies'] as List).join(' · '), style: const TextStyle(fontSize: 12)),
+        Text((p['replies'] as List).join(' · '), style: const TextStyle(fontSize: 14)),
     ]));
   }
 }
@@ -1320,24 +1355,14 @@ class MorePage extends StatefulWidget {
 }
 
 class _MorePageState extends State<MorePage> {
+  int _ideaOffset = 0;
   String get today => DateTime.now().toIso8601String().substring(0, 10);
   Map<String, dynamic> get habits =>
       (widget.d['habits'] as Map).cast<String, dynamic>();
   Map<String, dynamic> get todayHabits =>
       (habits[today] as Map?)?.cast<String, dynamic>() ?? {'walk': false, 'water': 0, 'move': false};
 
-  int habitStreak(String key) {
-    var streak = 0;
-    var day = DateTime.now();
-    while (true) {
-      final h = habits[day.toIso8601String().substring(0, 10)] as Map?;
-      final done = key == 'water' ? ((h?['water'] ?? 0) as num) >= 4 : h?[key] == true;
-      if (!done) break;
-      streak++;
-      day = day.subtract(const Duration(days: 1));
-    }
-    return streak;
-  }
+  int streak(String key) => habitStreak(habits, key, DateTime.now());
 
   Future<void> setHabit(String key, dynamic value) async {
     final h = todayHabits;
@@ -1351,44 +1376,44 @@ class _MorePageState extends State<MorePage> {
   Widget build(BuildContext context) {
     final h = todayHabits;
     final recipe = recipes[DateTime.now().dayOfYear % recipes.length];
-    final idea = boredomIdeas[Random(DateTime.now().dayOfYear).nextInt(boredomIdeas.length)];
+    final idea = boredomIdeas[(DateTime.now().dayOfYear + _ideaOffset) % boredomIdeas.length];
     return ListView(children: [
       card(context, Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('Exercise coach', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
+        const Text('Exercise coach', style: headingStyle),
         const Text('Gentle, shame-free movement. Not medical advice. Stop if anything hurts.'),
         CheckboxListTile(
-          title: Text('Walk today (streak: ${habitStreak('walk')} days)'),
+          title: Text('Walk today (streak: ${streak('walk')} days)'),
           subtitle: const Text('Ten minutes counts. Around the block is a win.'),
           value: h['walk'] == true,
           onChanged: (v) => setHabit('walk', v ?? false),
         ),
         CheckboxListTile(
-          title: Text('Move your body (streak: ${habitStreak('move')} days)'),
+          title: Text('Move your body (streak: ${streak('move')} days)'),
           subtitle: const Text('Pushups, squats, stretching, dancing in the kitchen.'),
           value: h['move'] == true,
           onChanged: (v) => setHabit('move', v ?? false),
         ),
         Row(children: [
-          Expanded(child: Text('Water: ${h['water'] ?? 0} glasses (streak: ${habitStreak('water')} days)')),
+          Expanded(child: Text('Water: ${h['water'] ?? 0} glasses (streak: ${streak('water')} days)')),
           IconButton(onPressed: () => setHabit('water', ((h['water'] ?? 0) as num) + 1),
               icon: const Icon(Icons.add_circle)),
         ]),
         const Text('Turn a walk into an open invite from the Community tab. Company makes it easier.'),
       ])),
       card(context, Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('I\'m bored, give me an idea', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
+        const Text('I\'m bored, give me an idea', style: headingStyle),
         const SizedBox(height: 6),
-        Text(idea.title, style: const TextStyle(fontWeight: FontWeight.bold)),
+        Text(idea.title, key: const Key('boredom-idea'), style: const TextStyle(fontWeight: FontWeight.bold)),
         Text('${idea.detail}\n${idea.cost} · ${idea.minutes} · ${idea.indoor ? 'Indoor' : 'Outdoor'}'),
         const SizedBox(height: 8),
         OutlinedButton(
-          onPressed: () => setState(() {}),
+          onPressed: () => setState(() => _ideaOffset++),
           child: const Text('Another idea'),
         ),
         const Text('Cheap or free, sober-friendly. Post it as an open invite and bring people along.'),
       ])),
       card(context, Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('Recipe of the day', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
+        const Text('Recipe of the day', style: headingStyle),
         Text('${recipe.name} · ${recipe.time} · ${recipe.cost}',
             style: const TextStyle(fontWeight: FontWeight.bold)),
         Text('Ingredients: ${recipe.ingredients.join(', ')}'),
@@ -1412,7 +1437,7 @@ class _MorePageState extends State<MorePage> {
         ],
       ),
       card(context, Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('Settings and your data', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
+        const Text('Settings and your data', style: headingStyle),
         const SizedBox(height: 8),
         TextFormField(
           initialValue: '${widget.d['dailySpend'] ?? 0}',
@@ -1441,7 +1466,7 @@ class _MorePageState extends State<MorePage> {
               context: context,
               builder: (_) => AlertDialog(
                 title: const Text('Delete everything?'),
-                content: const Text('Journal, streak, coach, community, all of it, gone from this phone.'),
+                content: const Text('Journal, streak, coach, conversation, community, all of it, gone from this phone.'),
                 actions: [
                   TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Keep it')),
                   FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Delete')),

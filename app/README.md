@@ -13,14 +13,22 @@ free-tier hosted backend. No secrets or API keys in this repo.
 - Live sober count-up timer, milestones, money kept, cravings beaten,
   multiple trackers, shame-free restart with archived streak history
 - Daily motivational message and check-ins
-- Peer sober coach you design like a person: name, human portrait (skin tone,
-  hair style and color, shirt, glasses, beard), voice speed and pitch,
-  personality, traits, how they talk, what they call you, and their story.
-  Replies stay in that personality, portrait present in the conversation.
-- Real voice conversation: tap Talk, Android asks for microphone permission,
-  then it listens, transcribes, the coach answers out loud, and it listens
-  again until you tap Stop. Typing always works as a fallback.
-- Crisis language routes to 988. The coach is a peer companion, not a
+- Peer sober coach you design like a person: name, a realistic 3D portrait
+  (8 faces, 6 skin tones, 14 hairstyles, hair color, facial hair, eyes,
+  glasses, clothes, or Surprise me), voice speed and pitch, personality,
+  traits, how they talk, what they call you, and their story. Replies stay in
+  that personality, portrait present in the conversation. The pictures ship
+  with the app, see `assets/avatars/LICENSE.txt`.
+- What your coach remembers about you: why you are doing this, what sets you
+  off, what helps. The conversation is kept on the phone until you clear it.
+- Free-flowing voice conversation: tap Talk (or Talk to your coach on Home)
+  once, allow the microphone, then just talk. The coach answers out loud and
+  listens again by itself until you tap Stop, leave the app, or say nothing
+  for five minutes. The screen stays on meanwhile. Start talking to cut in
+  (needs a small one-time download, about 2 MB, fetched by itself), or tap
+  Interrupt. Typing always works as a fallback.
+- Crisis language routes to 988, and withdrawal or overdose signs to 911.
+  The Help button on every screen calls or texts a real person. The coach is a peer companion, not a
   therapist, sponsor, or medical professional.
 - Ten-minute verbal journal: talk, transcribe, structure, review, save
   privately on-device
@@ -44,7 +52,8 @@ flutter build appbundle --release # Google Play AAB
 ```
 
 Package id: `com.timothyleealderman.secondchance`, app label "Second Chance",
-version 1.0.0+1. Permissions: microphone (voice coach/journal) and internet.
+version 1.3.0+5. Permissions: microphone (voice coach/journal), internet, and
+keeping the screen on during a voice conversation.
 
 ## Signing for Google Play (TODO for Lee)
 
@@ -74,7 +83,7 @@ Lee asked for conversation like talking with a person, not a robot.
   Until downloaded, the device voice speaks. Lexicon route, no GPL parts;
   rare unusual words may be skipped.
 - Brain: Cloudflare Worker + Workers AI (worker/ folder), streamed
-  sentence by sentence, persona packet with chosen name, tap Interrupt to
+  sentence by sentence, persona packet with chosen name, start talking or tap Interrupt to
   cut in. Crisis check is local before anything leaves the phone; journal
   is never sent. Offline toggle keeps coach fully on-device.
 - Step-down: quota/offline quietly uses the local rule coach, same voice.

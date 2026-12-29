@@ -38,7 +38,10 @@ Request JSON:
     "speaking_style": "short sentences, contractions",
     "story": "",
     "sober_days": 42,
-    "mood": "tired"
+    "mood": "tired",
+    "my_why": "my daughter",
+    "my_triggers": "payday, arguments",
+    "what_helps": "a walk, calling Mike"
   },
   "recent_turns": [
     { "role": "user", "text": "..." },
@@ -74,12 +77,13 @@ transcript. Send `"stream": false` in the request to get one JSON reply
 
 Failure and step-down contract:
 
-- Crisis keywords in the transcript short-circuit before any model call and
-  return the 988 reply (`crisis: true`, `resources: { lifeline: "988",
+- Crisis or medical danger words in the transcript (overdose, severe
+  withdrawal) short-circuit before any model call and return the 988 or 911
+  reply (`crisis: true`, `kind: "crisis"` or `"medical"`, `resources: { lifeline: "988",
   emergency: "911" }`). The app's local crisis check still runs first and
   never depends on this Worker; this is a second net.
-- Workers AI quota exhaustion (or any model failure after the fallback
-  model also fails) returns HTTP 503 `{ "error": "quota_exhausted",
+- Workers AI quota exhaustion (or any model failure, or an empty reply,
+  after the fallback model also fails) returns HTTP 503 `{ "error": "quota_exhausted",
   "step_down": true }`. The app switches to the local coach with the same
   voice. No paywall, no dead button.
 - Per-install rate limit hit returns HTTP 429 with `step_down: true` and
@@ -148,8 +152,10 @@ through this Worker. The real Gemini key never leaves the Worker secret.
 
 - Workers AI: 10,000 Neurons/day free on the Workers Free plan, resetting
   00:00 UTC. Going over fails with an error until reset; it does not create
-  a bill. At the plan's estimates that is roughly 950 coach turns/day on
-  Gemma 4 26B or about 1,300/day on Llama 3.1 8B fast, across all users.
+  a bill. The coach instructions are about 400 tokens longer than the ones
+  `../VOICE-PLAN.md` was estimated with, so expect roughly 14 Neurons a turn
+  on Gemma 4 26B (about 700 coach turns/day) or 9 on Llama 3.1 8B fast (about
+  1,090/day), across all users. An estimate, to confirm on the dashboard.
   Past that, users step down to the local coach until the reset.
 - Workers platform free plan: 100,000 requests/day. This Worker only
   handles text turns and token mints, so it fits easily. Audio is never
@@ -233,5 +239,8 @@ To turn rung 2 off again, set `REALTIME_ENABLED = "false"` (or the cap to
 - `wrangler.toml` - Worker config: AI binding, model names, budget gates,
   rate limits, optional KV binding (commented).
 - `src/index.js` - the whole Worker. No dependencies.
+- `test/` - run with `npm test`, no dependencies. The danger phrases in
+  `../shared/safety_phrases.json` are checked here and in the app's tests, so
+  both sides agree.
 - `package.json` - marks the code as ES modules; `npm run check` syntax
   checks, `npm run dev` / `npm run deploy` wrap Wrangler.

@@ -1,0 +1,8 @@
+The people in this folder are 3D characters rendered ahead of time, not photos of real people.
+
+They were made with ara3d 0.34.0 (MIT) and three.js (MIT) from ara3d-data 1.4.0: MakeHuman base mesh, skins, hair and clothes, released under CC0 1.0 Universal (public domain) by Data Collection AB, Joel Palmius and Jonas Hauquier, and MakeHuman community asset packs under CC0 1.0 by Margaret Toigo and culturalibre.
+
+CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/
+MakeHuman: http://www.makehumancommunity.org
+
+They are free to use, change and share, with no payment and no attribution needed.

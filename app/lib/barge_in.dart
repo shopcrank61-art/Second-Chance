@@ -17,12 +17,20 @@ class BargeInListener {
   StreamSubscription<Uint8List>? _sub;
   bool _active = false;
 
+  /// Goes up on every start and stop, so a start that was overtaken lets go.
+  int _run = 0;
+
+  /// True while the coach can be cut off by voice.
+  bool get active => _active;
+
   Future<void> start({required void Function() onBargeIn}) async {
     if (_active) return;
+    final run = ++_run;
     try {
       final model = await KokoroVoice.vadModelPath();
       if (model == null) return; // VAD model not downloaded yet
       await sherpa.initBindingsAsync();
+      if (run != _run) return;
       _vad = sherpa.VoiceActivityDetector(
         config: sherpa.VadModelConfig(
           sileroVad: sherpa.SileroVadModelConfig(
@@ -45,7 +53,13 @@ class BargeInListener {
         numChannels: 1,
         echoCancel: true,
         noiseSuppress: true,
+        // Android's own echo canceller for calls, so the coach does not hear itself.
+        androidConfig: AndroidRecordConfig(audioSource: AndroidAudioSource.voiceCommunication),
       ));
+      if (run != _run) {
+        await _recorder.stop();
+        return;
+      }
       _active = true;
       final started = DateTime.now();
       var pending = <double>[];
@@ -79,6 +93,7 @@ class BargeInListener {
   }
 
   Future<void> stop() async {
+    _run++;
     _active = false;
     await _sub?.cancel();
     _sub = null;

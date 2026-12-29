@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - "app/**"
+      - "worker/**"
+      - "shared/**"
       - ".github/workflows/android.yml"
   workflow_dispatch:
 
@@ -13,6 +15,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Check and test the Worker
+        working-directory: worker
+        run: |
+          npm run check
+          npm test
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

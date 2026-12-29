@@ -1,0 +1,43 @@
+{
+  "crisis": [
+    "I want to kill myself",
+    "I keep thinking about suicide",
+    "I'm feeling suicidal",
+    "I want to end my life",
+    "I might take my own life tonight",
+    "I wish I was dead",
+    "they'd be better off without me",
+    "I'd be better off dead",
+    "I don’t want to be here anymore",
+    "I dont want to live",
+    "there is no reason to live",
+    "I want to end it all",
+    "I've been cutting myself",
+    "I want to hurt myself",
+    "thinking about self-harm",
+    "I'm going to overdose",
+    "I could overdose on purpose",
+    "I'm going to take all my pills"
+  ],
+  "medical": [
+    "I think I overdosed",
+    "my friend is overdosing",
+    "he took too many pills",
+    "she's not breathing",
+    "I can't wake him up",
+    "I'm having a seizure",
+    "I stopped drinking and I'm hallucinating",
+    "I quit yesterday and I keep seeing things",
+    "I have chest pain"
+  ],
+  "none": [
+    "I had a good day",
+    "I lost a friend to an overdose years ago",
+    "I overdosed back in 2019 and I am grateful to be here",
+    "I took too much on at work",
+    "I want to live",
+    "I could kill for a burger",
+    "I don't want to be here at this party",
+    "this craving is loud"
+  ]
+}

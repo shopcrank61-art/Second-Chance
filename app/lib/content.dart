@@ -1,3 +1,5 @@
+import 'dart:math';
+
 /// Static, free content for Second Chance. No network, no cost.
 const dailyMessages = <String>[
   'One day at a time. Today is the only day you have to win.',
@@ -76,9 +78,26 @@ const boredomIdeas = <BoredomIdea>[
 
 const milestones = <int>[1, 3, 7, 14, 30, 60, 90, 180, 270, 365, 548, 730, 1095, 1825, 3650];
 
-String milestoneLabel(int days) {
-  if (days < 30) return '$days day${days == 1 ? '' : 's'}';
-  if (days < 365) return '${days ~/ 30} month${days ~/ 30 == 1 ? '' : 's'}';
-  final y = days / 365;
-  return '${y == y.roundToDouble() ? y.toInt() : y} year${y == 1 ? '' : 's'}';
+/// "2 months", or "2 month" in front of a word, as in "2 month chip".
+String milestoneLabel(int days, {bool before = false}) {
+  String count(int n, String unit) => '$n $unit${n == 1 || before ? '' : 's'}';
+  if (days < 30) return count(days, 'day');
+  if (days % 365 == 0) return count(days ~/ 365, 'year');
+  return count(days ~/ 30, 'month');
+}
+
+/// The next chip to earn. After the listed ones, there is one every year.
+int nextMilestone(int days) =>
+    milestones.firstWhere((m) => m > days, orElse: () => (days ~/ 365 + 1) * 365);
+
+/// How far along the way from the last chip to the next, 0 to 1.
+double milestoneProgress(int days) {
+  final last = days >= milestones.last
+      ? max(milestones.last, days ~/ 365 * 365)
+      : milestones.lastWhere((m) => m <= days, orElse: () => 0);
+  return (days - last) / (nextMilestone(days) - last);
+}
+
+extension DayOfYear on DateTime {
+  int get dayOfYear => difference(DateTime(year)).inDays;
 }

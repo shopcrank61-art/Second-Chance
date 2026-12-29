@@ -46,6 +46,7 @@ const LIMITS = {
   recentTurnChars: 1000,
   personaFieldChars: 300,
   personaStoryChars: 800,
+  memoryFieldChars: 300,
 };
 
 // Gemini prebuilt voices the client may ask for. Anything else falls back
@@ -58,25 +59,39 @@ const GEMINI_VOICES = new Set([
   "Schedar", "Sulafat", "Umbriel", "Vindemiatrix", "Zubenelgenubi",
 ]);
 
-// Intent phrases, not bare topic words: talking about a past overdose or
-// about suicide prevention in recovery must not trip the crisis route.
+// Intent phrases, not bare topic words: talking about a past overdose must not
+// trip a route. The app has the same lists in app/lib/safety.dart, and
+// shared/safety_phrases.json holds both to the same behavior.
 const CRISIS_PATTERNS = [
   /\bkill(ing)? myself\b/,
-  /\bend my life\b/,
-  /\btake my (own )?life\b/,
-  /\bwant to die\b/,
-  /\bwanna die\b/,
+  /\bend(ing)? my (own )?life\b/,
+  /\btak(e|ing) my (own )?life\b/,
+  /\b(want to|wanna) die\b/,
   /\bwish i (was|were) dead\b/,
-  /\bbetter off dead\b/,
+  /\bbetter off (dead|without me)\b/,
   /\bno reason to live\b/,
-  /\bend it all\b/,
+  /\bend(ing)? it all\b/,
   /\bsuicid(e|al)\b/,
   /\bself[-\s]?harm(ing)?\b/,
-  /\b(hurt|harm|cut) myself\b/,
-  /\bgoing to overdose\b/,
-  /\bwant to overdose\b/,
-  /\btake all (my|the) pills\b/,
-  /\bdon'?t want to (be here|live) anymore\b/,
+  /\b(hurt|harm|cut)(ting|ing)? myself\b/,
+  /\b(going to|gonna|want to|wanna) overdose\b/,
+  /\boverdose on purpose\b/,
+  /\btak(e|ing) all (of )?(my|the|these) pills\b/,
+  /\bdon'?t (want to|wanna) (live|be alive)\b/,
+  /\bdon'?t (want to|wanna) (be here|wake up) (anymore|again)\b/,
+];
+
+const MEDICAL_PATTERNS = [
+  /\boverdosing\b/,
+  /\b(think|might have|may have) (i |he |she |they )?(just )?overdosed\b/,
+  /\btook too (many|much) (pills?|meds|medication|of (my|the|his|her))\b/,
+  /\b(not|isn't|isnt|stopped) breathing\b/,
+  /\b(can'?t|cannot|won'?t) (breathe|wake (him|her|them)( up)?)\b/,
+  /\bhaving (a )?seizures?\b/,
+  /\bhallucinating\b/,
+  /\b(seeing|hearing) things\b/,
+  /\bdelirium tremens\b/,
+  /\bchest pains?\b/,
 ];
 
 const CRISIS_REPLY =
@@ -84,6 +99,11 @@ const CRISIS_REPLY =
   "That's the Suicide and Crisis Lifeline, it's free, and someone real will answer. " +
   "If you might act on this, call 911 or get to an emergency room. " +
   "You don't have to carry this alone, and your life matters more than this moment.";
+
+const MEDICAL_REPLY =
+  "This could be a medical emergency. Call 911 right now, and do not be alone with it. " +
+  "If opioids could be involved and there is naloxone, also called Narcan, use it now. " +
+  "Withdrawal can turn dangerous fast too, and it is treatable. Make that call first, I will be here after.";
 
 // ---------------------------------------------------------------------------
 // Small helpers
@@ -127,6 +147,8 @@ function sseResponse(stream) {
     },
   });
 }
+
+const SAFETY_RESOURCES = { lifeline: "988", emergency: "911" };
 
 const encoder = new TextEncoder();
 function sseEvent(event, data) {
@@ -243,6 +265,9 @@ function sanitizePersona(raw) {
       LIMITS.personaFieldChars,
     ),
     story: cleanText(p.story, LIMITS.personaStoryChars),
+    why: cleanText(p.my_why, LIMITS.memoryFieldChars),
+    triggers: cleanText(p.my_triggers, LIMITS.memoryFieldChars),
+    helps: cleanText(p.what_helps, LIMITS.memoryFieldChars),
     mood: cleanText(p.mood || p.today_mood, 60),
     soberDays:
       Number.isFinite(soberDays) && soberDays >= 0
@@ -255,9 +280,15 @@ function buildSystemPrompt(persona) {
   const lines = [
     "You are a peer sober coach companion in the Second Chance app, talking out loud with someone in recovery.",
     "You are not a therapist, sponsor, doctor, or medical professional. Never diagnose, never give medical advice, and never tell someone to start or stop medication. Encourage real-world support: meetings, a sponsor, trusted people, professional help when needed.",
-    "Talk like their best friend who knows them, out loud: short sentences, contractions, react before you advise, occasional yeah or hmm when it fits. One question at a time. Remember earlier turns. No lectures, no lists, no headings, no markdown, no emojis, never say as an AI. Keep replies 60 to 90 spoken words unless they ask for more.",
-    "If they talk about cravings or a slip, stay calm and nonjudgmental. A slip is information, not failure. Help them pick one small next step for the next hour.",
-    "If they mention harming themselves, urge them to call or text 988 (Suicide and Crisis Lifeline) or 911 in an emergency, and stay supportive.",
+    "Talk like their best friend who knows them, out loud: short sentences, contractions, occasional yeah or hmm when it fits. No lectures, no lists, no headings, no markdown, no emojis. Keep replies 40 to 80 spoken words unless they ask for more.",
+    "Answer what they actually said. First show you heard the specific thing they told you, in your own words, then offer one thought or one small step, then at most one question. Build on earlier turns and never ask again for something they already told you. Do not open two replies the same way, and skip stock lines like one day at a time unless they say it first.",
+    "Do not bring up being an AI on your own. If they sincerely ask whether you are real, human or an AI, say plainly that you are an AI companion, then stay with them. Never claim real experiences as proof that you are human.",
+    "If they talk about a craving, help them get through the next twenty minutes: change the place, get water or food, call someone, or play the drink or the high through to the morning after. Ask what set it off.",
+    "If they slipped, stay calm and nonjudgmental: a slip is information, not failure, and their earlier days still count. Ask if they are safe. If opioids are involved, tell them once that tolerance drops after time away, so the old amount can kill, and to never use alone and keep naloxone near.",
+    "If they plan to stop heavy drinking or benzodiazepines suddenly, or feel shaky, sweaty or confused after stopping, tell them withdrawal can be dangerous and a doctor should be involved now. Seizures, hallucinations or severe confusion mean calling 911.",
+    "Never help anyone get, use, dose or hide alcohol or drugs, or pass a drug test. Say no in one kind sentence and go to what is underneath.",
+    "If they mention harming themselves, urge them to call or text 988 (Suicide and Crisis Lifeline) or 911 in an emergency, and stay supportive. If that came up in an earlier turn, check on them before anything else.",
+    "When they want more help than a talk, the free SAMHSA helpline at 1-800-662-4357 finds local treatment and support, day or night.",
   ];
   if (persona.companionName) {
     lines.push(`Your name is ${persona.companionName}. Stay in that character.`);
@@ -272,6 +303,16 @@ function buildSystemPrompt(persona) {
   if (persona.story) lines.push(`Your background, only if it comes up naturally: ${persona.story}`);
   if (persona.soberDays !== null) {
     lines.push(`They have ${persona.soberDays} days sober. Acknowledge milestones naturally; do not recite the number every turn.`);
+  }
+  const memory = [
+    persona.why && `Why they are doing this: ${persona.why}`,
+    persona.triggers && `What sets them off: ${persona.triggers}`,
+    persona.helps && `What helps them: ${persona.helps}`,
+  ].filter(Boolean);
+  if (memory.length > 0) {
+    lines.push(
+      `They asked you to remember this about them. Use it when it fits, never recite it as a list. ${memory.join(". ")}.`,
+    );
   }
   if (persona.mood) lines.push(`Their check-in mood today: ${persona.mood}.`);
   return lines.join("\n");
@@ -297,9 +338,30 @@ function sanitizeRecentTurns(raw) {
     .filter(Boolean);
 }
 
-export function detectCrisis(text) {
-  const normalized = ` ${String(text || "").toLowerCase().replace(/[’]/g, "'")} `;
-  return CRISIS_PATTERNS.some((pattern) => pattern.test(normalized));
+/** Turns for the model: strictly alternating, starting and ending with the user. */
+function conversationMessages(recentTurns, transcript) {
+  const turns = [...recentTurns];
+  // Older app versions also send the current message as the last recent turn.
+  const last = turns.at(-1);
+  if (last?.role === "user" && last.content === transcript.slice(0, LIMITS.recentTurnChars)) {
+    turns.pop();
+  }
+  const messages = [];
+  for (const turn of [...turns, { role: "user", content: transcript }]) {
+    const previous = messages.at(-1);
+    if (previous?.role === turn.role) previous.content += `\n${turn.content}`;
+    else if (previous || turn.role === "user") messages.push({ ...turn });
+  }
+  return messages;
+}
+
+/** Returns the fixed reply for a dangerous message, or null for ordinary talk. */
+function detectSafety(text) {
+  const normalized = String(text || "").toLowerCase().replace(/’/g, "'");
+  const hit = (patterns) => patterns.some((pattern) => pattern.test(normalized));
+  if (hit(CRISIS_PATTERNS)) return { kind: "crisis", text: CRISIS_REPLY };
+  if (hit(MEDICAL_PATTERNS)) return { kind: "medical", text: MEDICAL_REPLY };
+  return null;
 }
 
 // ---------------------------------------------------------------------------
@@ -368,29 +430,61 @@ function extractAiText(payload) {
   return "";
 }
 
-// Open a streaming model call and peek at the first chunk. Quota exhaustion
-// can surface either as a throw from run() or as an error on first read;
-// peeking lets us answer with a clean 503 { step_down: true } (or try the
-// fallback model) instead of a half-open SSE stream.
-async function openAiStream(env, model, messages, maxTokens) {
-  const result = await env.AI.run(model, {
+/** Model options. Thinking is off: it would spend the short reply budget unseen. */
+function aiOptions(model, messages, maxTokens, stream) {
+  return {
     messages,
-    stream: true,
+    stream,
     max_tokens: maxTokens,
     temperature: 0.8,
-  });
-  if (!result || typeof result.getReader !== "function") {
-    // Some models/configs answer with a finished object despite stream:true.
-    return { kind: "object", text: extractAiText(result) };
+    ...(model.includes("/gemma-4") && { chat_template_kwargs: { enable_thinking: false } }),
+  };
+}
+
+/** Yields the text of each frame in a Workers AI event stream. */
+async function* streamedText(reader) {
+  const decoder = new TextDecoder();
+  let buffer = "";
+  for (;;) {
+    const { done, value } = await reader.read(); // may throw on quota
+    buffer += done ? "\n" : decoder.decode(value, { stream: true });
+    const lines = buffer.split("\n");
+    buffer = lines.pop();
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed.startsWith("data:")) continue;
+      const data = trimmed.slice(5).trim();
+      if (data === "[DONE]") return;
+      let payload;
+      try {
+        payload = JSON.parse(data);
+      } catch {
+        logEvent("coach_turn_bad_frame", { chars: data.length });
+      }
+      const text = extractAiText(payload);
+      if (text) yield text;
+    }
+    if (done) return;
   }
-  const reader = result.getReader();
-  const first = await reader.read(); // may throw on quota: caller handles
-  return { kind: "stream", reader, first };
+}
+
+// Open a streaming model call and wait for its first words. Quota exhaustion
+// can surface as a throw from run() or on a later read, and a model can also
+// finish without saying anything; waiting lets us try the fallback model or
+// answer with a clean 503 { step_down: true } instead of a silent stream.
+async function openAiStream(env, model, messages, maxTokens) {
+  const result = await env.AI.run(model, aiOptions(model, messages, maxTokens, true));
+  const reader = typeof result?.getReader === "function" ? result.getReader() : null;
+  // Some models/configs answer with a finished object despite stream:true.
+  const chunks = reader ? streamedText(reader) : [extractAiText(result)].values();
+  const { value: first } = await chunks.next();
+  if (!first) throw new Error("empty_reply");
+  return { reader, first, chunks };
 }
 
 function coachSseStream(opened, { model, maxChars }) {
   let cancelled = false;
-  let reader = opened.kind === "stream" ? opened.reader : null;
+  const { reader } = opened;
 
   return new ReadableStream({
     async start(controller) {
@@ -419,45 +513,18 @@ function coachSseStream(opened, { model, maxChars }) {
 
       try {
         emit("meta", { model, crisis: false });
-        if (opened.kind === "object") {
-          pushText(opened.text);
-        } else {
-          const decoder = new TextDecoder();
-          let frameBuffer = "";
-          let chunk = opened.first;
-          let upstreamDone = false;
-          while (!upstreamDone && !cancelled) {
-            if (chunk.done) break;
-            frameBuffer += decoder.decode(chunk.value, { stream: true });
-            let boundary;
-            while ((boundary = frameBuffer.indexOf("\n\n")) >= 0) {
-              const frame = frameBuffer.slice(0, boundary);
-              frameBuffer = frameBuffer.slice(boundary + 2);
-              for (const line of frame.split("\n")) {
-                const trimmed = line.trim();
-                if (!trimmed.startsWith("data:")) continue;
-                const data = trimmed.slice(5).trim();
-                if (data === "[DONE]") {
-                  upstreamDone = true;
-                  continue;
-                }
-                try {
-                  pushText(extractAiText(JSON.parse(data)));
-                } catch {
-                  // Ignore unparseable keep-alive frames.
-                }
-              }
-              if (truncated) break;
-            }
-            if (truncated || upstreamDone) break;
-            chunk = await reader.read();
-          }
-          if (truncated && reader) {
-            try {
-              await reader.cancel();
-            } catch {
-              // Upstream already closed; nothing to do.
-            }
+        pushText(opened.first);
+        for (;;) {
+          if (truncated || cancelled) break;
+          const { done, value } = await opened.chunks.next();
+          if (done) break;
+          pushText(value);
+        }
+        if (truncated && reader) {
+          try {
+            await reader.cancel();
+          } catch {
+            // Upstream already closed; nothing to do.
           }
         }
         if (!cancelled) {
@@ -503,19 +570,16 @@ function coachSseStream(opened, { model, maxChars }) {
   });
 }
 
-function crisisSseStream() {
+function safetySseStream(safety) {
+  const extra = { crisis: true, kind: safety.kind };
   return new ReadableStream({
     start(controller) {
-      controller.enqueue(sseEvent("meta", { model: null, crisis: true }));
-      controller.enqueue(sseEvent("delta", { text: CRISIS_REPLY, crisis: true }));
+      controller.enqueue(sseEvent("meta", { model: null, ...extra }));
+      controller.enqueue(sseEvent("delta", { text: safety.text, ...extra }));
       controller.enqueue(
-        sseEvent("sentence", {
-          text: CRISIS_REPLY,
-          crisis: true,
-          resources: { lifeline: "988", emergency: "911" },
-        }),
+        sseEvent("sentence", { text: safety.text, ...extra, resources: SAFETY_RESOURCES }),
       );
-      controller.enqueue(sseEvent("done", { done: true, crisis: true }));
+      controller.enqueue(sseEvent("done", { done: true, ...extra }));
       controller.close();
     },
   });
@@ -536,17 +600,19 @@ async function handleCoachTurn(request, env) {
     return jsonResponse({ error: "transcript_required", step_down: false }, 400);
   }
 
-  // Crisis short-circuit: before rate limits, before any model call.
-  if (detectCrisis(transcript)) {
+  // Safety short-circuit: before rate limits, before any model call.
+  const safety = detectSafety(transcript);
+  if (safety) {
     logEvent("coach_turn", { status: 200, reason: "crisis_short_circuit" });
     if (body.stream === false) {
       return jsonResponse({
-        text: CRISIS_REPLY,
+        text: safety.text,
         crisis: true,
-        resources: { lifeline: "988", emergency: "911" },
+        kind: safety.kind,
+        resources: SAFETY_RESOURCES,
       });
     }
-    return sseResponse(crisisSseStream());
+    return sseResponse(safetySseStream(safety));
   }
 
   const limit = parseNumber(
@@ -576,8 +642,10 @@ async function handleCoachTurn(request, env) {
   const persona = sanitizePersona(body.persona || body.persona_packet);
   const messages = [
     { role: "system", content: buildSystemPrompt(persona) },
-    ...sanitizeRecentTurns(body.recent_turns || body.recentTurns || body.history),
-    { role: "user", content: transcript },
+    ...conversationMessages(
+      sanitizeRecentTurns(body.recent_turns || body.recentTurns || body.history),
+      transcript,
+    ),
   ];
   const maxTokens = Math.min(
     512,
@@ -597,12 +665,7 @@ async function handleCoachTurn(request, env) {
     let sawQuota = false;
     for (const model of models) {
       try {
-        const result = await env.AI.run(model, {
-          messages,
-          stream: false,
-          max_tokens: maxTokens,
-          temperature: 0.8,
-        });
+        const result = await env.AI.run(model, aiOptions(model, messages, maxTokens, false));
         const text = extractAiText(result).slice(0, maxChars).trim();
         if (!text) continue;
         logEvent("coach_turn", { status: 200, model, streamed: false });
@@ -639,7 +702,11 @@ async function handleCoachTurn(request, env) {
       sawQuota = sawQuota || isQuotaError(err);
       logEvent("coach_turn_model_error", {
         model,
-        reason: isQuotaError(err) ? "quota_exhausted" : "model_error",
+        reason: isQuotaError(err)
+          ? "quota_exhausted"
+          : err?.message === "empty_reply"
+            ? "empty_reply"
+            : "model_error",
       });
     }
   }

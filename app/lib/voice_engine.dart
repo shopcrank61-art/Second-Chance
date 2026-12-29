@@ -1,3 +1,7 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'kokoro_voice.dart';
 
@@ -104,6 +108,9 @@ class CompanionVoice {
   Future<void> _queue = Future.value();
   int _generation = 0;
 
+  Completer<void> _stopped = Completer<void>();
+
+  /// Speaks after anything already queued. Done when spoken or stopped.
   Future<void> speak(String text) {
     if (text.trim().isEmpty) return Future.value();
     final gen = _generation;
@@ -114,12 +121,24 @@ class CompanionVoice {
       await refreshKokoroState();
       if (!ok && gen == _generation) await _tts.speak(text);
     });
-    return _queue;
+    return Future.any([_queue, _stopped.future]);
   }
 
-  Future<void> stop() async {
+  /// Goes quiet now. The next reply waits for the players to stop, but not
+  /// for the old speech: Android never reports speech that was cut off.
+  Future<void> stop() {
     _generation++;
-    await kokoro.stop();
-    await _tts.stop();
+    _stopped.complete();
+    _stopped = Completer<void>();
+    return _queue = _stopPlayers();
+  }
+
+  Future<void> _stopPlayers() async {
+    try {
+      await kokoro.stop();
+      await _tts.stop();
+    } on PlatformException catch (e) {
+      debugPrint('voice stop failed: ${e.code}');
+    }
   }
 }

@@ -4,6 +4,7 @@ import 'dart:isolate';
 
 import 'package:archive/archive.dart';
 import 'package:audioplayers/audioplayers.dart';
+import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:sherpa_onnx/sherpa_onnx.dart' as sherpa;
 
@@ -46,7 +47,10 @@ class KokoroVoice {
     }
   }
   final _player = AudioPlayer();
-  bool _stopRequested = false;
+
+  /// Goes up on every speak and stop, so older work knows it is over.
+  int _run = 0;
+  Completer<void>? _playing;
   int _seq = 0;
 
   Future<Directory> _baseDir() async {
@@ -64,16 +68,25 @@ class KokoroVoice {
     return f.existsSync() ? f.path : null;
   }
 
-  Future<void> _downloadVad(Directory base) async {
+  /// Fetches the small model that lets people cut in by voice, if missing.
+  static Future<void> ensureVadModel() async {
+    if (await vadModelPath() != null) return;
+    final target = File('${(await getApplicationSupportDirectory()).path}/kokoro/silero_vad.onnx');
+    final part = File('${target.path}.part');
+    final client = HttpClient();
     try {
-      final client = HttpClient();
+      await target.parent.create(recursive: true);
       final res = await (await client.getUrl(Uri.parse(vadUrl))).close();
-      if (res.statusCode == 200) {
-        await res.pipe(File('${base.path}/silero_vad.onnx').openWrite());
+      if (res.statusCode != 200) {
+        debugPrint('cut-in model: server said ${res.statusCode}');
+        return;
       }
+      await res.pipe(part.openWrite());
+      await part.rename(target.path);
+    } on IOException catch (e) {
+      debugPrint('cut-in model not downloaded, Interrupt button still works: $e');
+    } finally {
       client.close();
-    } catch (_) {
-      // Barge-in is an enhancement; tap Interrupt still works.
     }
   }
 
@@ -116,7 +129,7 @@ class KokoroVoice {
         }
       }
       await archiveFile.delete();
-      await _downloadVad(base);
+      await ensureVadModel();
       onProgress?.call(1);
       final ok = await isDownloaded();
       lastError = ok ? null : 'Download unpacked but model file is missing. Try again.';
@@ -187,7 +200,7 @@ class KokoroVoice {
   Future<bool> speak(String text, {required String voiceId, double speed = 1.0}) async {
     if (text.trim().isEmpty) return true;
     if (!await isDownloaded()) return false;
-    _stopRequested = false;
+    final run = ++_run;
     try {
       final tmp = await getTemporaryDirectory();
       final wav = '${tmp.path}/kokoro_${_seq++}.wav';
@@ -200,8 +213,8 @@ class KokoroVoice {
             filename: wav, samples: audio.samples, sampleRate: audio.sampleRate);
         generated = true;
       }
-      if (_stopRequested) return true;
-      final done = Completer<void>();
+      if (run != _run) return true;
+      final done = _playing = Completer<void>();
       final sub = _player.onPlayerComplete.listen((_) {
         if (!done.isCompleted) done.complete();
       });
@@ -216,7 +229,10 @@ class KokoroVoice {
   }
 
   Future<void> stop() async {
-    _stopRequested = true;
+    _run++;
+    // The player reports no completion when stopped, so end the wait here.
+    final playing = _playing;
+    if (playing != null && !playing.isCompleted) playing.complete();
     await _player.stop();
   }
 }
