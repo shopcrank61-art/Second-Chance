@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## v1.4.0 - 2026-12-29
+- the coach looks like a real person: choose from five women and four men, each in four outfits, or Surprise me
+- the coach you already designed becomes the closest person, and you can pick another in Design your coach
+- choosing a woman or a man also picks a voice that fits, which you can still change
+- removed: choosing the face, skin, hair, eyes, glasses and clothes one by one
+- the conversation has more room on the coach page while the natural voice is not downloaded yet
+
 ## v1.3.1 - 2026-12-29
 - what you say to the coach is sent by itself when you stop talking, with no send button
 - the coach waits longer when you trail off in the middle of a sentence

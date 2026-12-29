@@ -4,7 +4,8 @@ import 'natural_voice.dart';
 import 'theme.dart';
 
 /// Shows how the natural voice is coming along, and gets it when asked.
-/// Takes no room once it is ready, unless [showReady] is set.
+/// Small on the coach page, where the talk needs the room, and gone once the
+/// voice is ready, unless [showReady] is set.
 class NaturalVoiceCard extends StatelessWidget {
   final bool showReady;
   const NaturalVoiceCard({super.key, this.showReady = false});
@@ -27,6 +28,18 @@ class NaturalVoiceCard extends StatelessWidget {
           } else {
             title = 'Your coach sounds like a robot for now';
             text = problem ?? 'Get the natural voice once, about 129 MB. Then it is free and offline forever.';
+          }
+          if (!showReady) {
+            return Row(children: [
+              Expanded(child: Text(problem ?? (progress == null ? 'Robot voice for now.' : '$title: $text'),
+                  style: const TextStyle(fontSize: 14))),
+              if (progress == null && !NaturalVoice.ready.value)
+                TextButton.icon(
+                  onPressed: NaturalVoice.download,
+                  icon: const Icon(Icons.download),
+                  label: const Text('Natural voice, 129 MB'),
+                ),
+            ]);
           }
           return Card(
             child: Padding(

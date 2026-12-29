@@ -8,7 +8,7 @@ Second Chance is a free sobriety app and sober community hub. It is totally free
 
 ## The sober coach
 
-At the heart of Second Chance is a peer sober coach you talk with conversationally, out loud, like a real conversation. Somebody you can talk to, bounce ideas off, and reach out to when you need it. Open the coach and it is a free-flowing conversation: it listens, answers out loud when you stop talking, and listens again, with no tapping in between. Each person customizes their companion, the name, the voice, the personality, and a realistic look (face, skin tone, hair, facial hair, eyes, glasses, clothes), so it feels like somebody they are comfortable with.
+At the heart of Second Chance is a peer sober coach you talk with conversationally, out loud, like a real conversation. Somebody you can talk to, bounce ideas off, and reach out to when you need it. Open the coach and it is a free-flowing conversation: it listens, answers out loud when you stop talking, and listens again, with no tapping in between. Each person customizes their companion, the name, the voice, the personality, and a lifelike look (a person and an outfit), so it feels like somebody they are comfortable with.
 
 The coach is a peer companion, not a therapist, sponsor, or medical professional. Crisis language routes straight to 988 and emergency resources.
 

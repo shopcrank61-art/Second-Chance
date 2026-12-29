@@ -13,12 +13,12 @@ free-tier hosted backend. No secrets or API keys in this repo.
 - Live sober count-up timer, milestones, money kept, cravings beaten,
   multiple trackers, shame-free restart with archived streak history
 - Daily motivational message and check-ins
-- Peer sober coach you design like a person: name, a realistic 3D portrait
-  (8 faces, 6 skin tones, 14 hairstyles, hair color, facial hair, eyes,
-  glasses, clothes, or Surprise me), voice speed and pitch, personality,
+- Peer sober coach you design like a person: name, a lifelike picture
+  (five women and four men, each in four outfits, or Surprise me), voice speed and pitch, personality,
   traits, how they talk, what they call you, and their story. Replies stay in
-  that personality, portrait present in the conversation. The pictures ship
-  with the app, see `assets/avatars/LICENSE.txt`.
+  that personality, portrait present in the conversation. The people do
+  not exist: the pictures were made with AI and ship with the app, see
+  `assets/people/ABOUT.txt`.
 - What your coach remembers about you: why you are doing this, what sets you
   off, what helps. The conversation is kept on the phone until you clear it.
 - Free-flowing voice conversation: open the Coach tab (or tap Talk to your
@@ -57,7 +57,7 @@ The APK lands in the `second-chance` folder of the project's `_cloudbuild`
 storage bucket.
 
 Package id: `com.timothyleealderman.secondchance`, app label "Second Chance",
-version 1.3.1+6. Permissions: microphone (voice coach/journal) and internet.
+version 1.4.0+7. Permissions: microphone (voice coach/journal) and internet.
 
 ## Signing for Google Play (TODO for Lee)
 

@@ -7,57 +7,64 @@ import 'package:second_chance/portrait.dart';
 import 'package:second_chance/store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-List<String> layersIn(WidgetTester tester, Finder portrait) => [
-      for (final image in tester.widgetList<Image>(find.descendant(of: portrait, matching: find.byType(Image))))
-        ((image.image as ResizeImage).imageProvider as AssetImage)
-            .assetName
-            .replaceAll(RegExp(r'^assets/avatars/|\.webp$'), ''),
-    ];
+String pictureIn(WidgetTester tester, Finder portrait) {
+  final image = tester.widget<Image>(find.descendant(of: portrait, matching: find.byType(Image)));
+  return ((image.image as ResizeImage).imageProvider as AssetImage)
+      .assetName
+      .replaceAll(RegExp(r'^assets/people/|\.webp$'), '');
+}
 
-Future<List<String>> draw(WidgetTester tester, Map<String, dynamic> coach) async {
+Future<String> draw(WidgetTester tester, Map<String, dynamic> coach) async {
   await tester.pumpWidget(MaterialApp(home: CoachPortrait(coach: coach)));
-  return layersIn(tester, find.byType(CoachPortrait));
+  return pictureIn(tester, find.byType(CoachPortrait));
 }
 
 void main() {
-  test('every choice has its picture, on every face', () {
-    for (final face in AvatarLook.choices['face']!.keys) {
-      for (final MapEntry(key: part, value: options) in AvatarLook.choices.entries) {
-        for (final option in options.keys) {
-          final look = AvatarLook({...AvatarLook.start, 'face': face, part: option});
-          for (final layer in look.layers) {
-            expect(File(layer.asset).existsSync(), isTrue, reason: layer.asset);
-          }
-        }
+  test('every person has a picture in every outfit', () {
+    for (final person in Person.all) {
+      for (final outfit in person.outfits.keys) {
+        final picture = File(CoachLook(person.id, outfit).asset);
+        expect(picture.existsSync(), isTrue, reason: picture.path);
       }
     }
   });
 
-  testWidgets('a coach designed in the old version keeps their look', (tester) async {
-    expect(
-        await draw(tester, {
-          'skin': 4, 'hairStyle': 'Long', 'hairColor': 5, 'shirt': 1,
-          'glasses': true, 'beard': false, 'voiceId': 'bf_emma',
-        }),
-        ['4/skin4', '4/eyes_brownlight', '4/brows', '4/top_tee', '4/hair_long', '4/glasses_square']);
-    expect(
-        await draw(tester, {'skin': 0, 'hairStyle': 'Bald', 'beard': true, 'voiceId': 'am_adam'}),
-        ['0/skin0', '0/eyes_brownlight', '0/brows', '0/beard_short_beard', '0/top_tee']);
+  testWidgets('a coach designed in an older version becomes the closest person', (tester) async {
+    for (final (coach, picture) in <(Map<String, dynamic>, String)>[
+      ({'look': {'face': 5, 'skin': 4, 'hair': 'braids'}}, 'woman2_leather'),
+      ({'look': {'face': 0, 'skin': 2, 'hair': 'fade'}}, 'man2_leather'),
+      ({'look': {'face': 6, 'skin': 0, 'hairColor': 'red'}}, 'woman5_leather'),
+      ({'skin': 4, 'hairStyle': 'Long', 'voiceId': 'bf_emma'}, 'woman2_leather'),
+      ({'skin': 0, 'hairStyle': 'Bald', 'beard': true, 'voiceId': 'am_adam'}, 'man3_leather'),
+      ({}, 'woman1_leather'),
+      ({'look': {'person': 'from the future', 'outfit': 'spacesuit'}}, 'woman1_leather'),
+    ]) {
+      expect(await draw(tester, coach), picture);
+    }
   });
 
-  testWidgets('a choice this version does not know falls back instead of a hole', (tester) async {
-    final layers = await draw(tester, {'look': {...AvatarLook.start, 'hair': 'from the future', 'face': 99}});
-    expect(layers, contains('${AvatarLook.start['face']}/hair_${AvatarLook.start['hair']}'));
-  });
-
-  testWidgets('tapping a hairstyle changes the coach and is remembered', (tester) async {
+  testWidgets('choosing a person and an outfit is remembered, and the voice fits', (tester) async {
     SharedPreferences.setMockInitialValues({});
     await Store.init();
     final data = defaults();
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.625;
+    addTearDown(tester.view.reset);
     await tester.pumpWidget(MaterialApp(home: CoachSettings(d: data, save: () => Store.save(data))));
-    await tester.tap(find.bySemanticsLabel('Hair: Buzz cut'));
+    Map saved() => Store.data['coach'] as Map;
+    final preview = find.byKey(const Key('coach-preview'));
+
+    await tester.tap(find.bySemanticsLabel('Women: Curly hair, 30s'));
     await tester.pump();
-    expect(layersIn(tester, find.byKey(const Key('coach-preview'))), contains(endsWith('hair_buzz')));
-    expect(((Store.data['coach'] as Map)['look'] as Map)['hair'], 'buzz');
+    await tester.tap(find.bySemanticsLabel('Outfit: Evening dress'));
+    await tester.pump();
+    expect(pictureIn(tester, preview), 'woman2_evening');
+    expect(saved()['look'], {'person': 'woman2', 'outfit': 'evening'});
+    expect(saved()['voiceId'], 'af_heart');
+
+    await tester.tap(find.bySemanticsLabel('Men: Short beard, 40s'));
+    await tester.pump();
+    expect(pictureIn(tester, preview), 'man1_evening');
+    expect(saved()['voiceId'], startsWith('am_'));
   });
 }

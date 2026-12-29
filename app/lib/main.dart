@@ -473,7 +473,7 @@ class _CoachPageState extends State<CoachPage> {
   Widget build(BuildContext context) {
     return Column(children: [
       card(context, Row(children: [
-        CoachPortrait(coach: coach, size: 56),
+        CoachPortrait(coach: coach, size: 64),
         const SizedBox(width: 12),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(coach['name'] ?? 'Sam',
@@ -506,7 +506,7 @@ class _CoachPageState extends State<CoachPage> {
                   Container(
                     padding: const EdgeInsets.all(6),
                     decoration: const BoxDecoration(color: Palette.brass, shape: BoxShape.circle),
-                    child: ClipOval(child: CoachPortrait(coach: coach, size: 150)),
+                    child: ClipOval(child: CoachPortrait(coach: coach, size: 190)),
                   ),
                   const SizedBox(height: 14),
                   Text(
@@ -564,7 +564,7 @@ class _CoachPageState extends State<CoachPage> {
                 },
               ),
       ),
-      const Padding(padding: EdgeInsets.symmetric(horizontal: 12), child: NaturalVoiceCard()),
+      const Padding(padding: EdgeInsets.symmetric(horizontal: 16), child: NaturalVoiceCard()),
       Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16),
         child: Text(status,
@@ -631,49 +631,51 @@ class _CoachSettingsState extends State<CoachSettings> {
       if (mounted) setState(() {});
     }
 
-    final look = AvatarLook.of(coach);
-    Future<void> wear(AvatarLook next) => set('look', next.toJson());
+    final look = CoachLook.of(coach);
+    Future<void> wear(CoachLook next) {
+      final gender = next.person.woman ? 'female' : 'male';
+      final voices = CompanionVoice.voiceChoices.where((v) => v['gender'] == gender);
+      if (!voices.any((v) => v['id'] == coach['voiceId'])) coach['voiceId'] = voices.first['id'];
+      return set('look', next.toJson());
+    }
 
-    /// One row of choices for a part: a small picture of the person wearing
-    /// each one, or a dot when the part is only a color.
-    Widget picker(String label, String part, {Map<Object, Color>? colors}) {
-      final options = AvatarLook.choices[part]!;
-      final size = colors == null ? 76.0 : 48.0;
-      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('$label: ${options[look[part]]}'),
-        const SizedBox(height: 6),
-        SizedBox(
-          height: size,
-          child: ListView(scrollDirection: Axis.horizontal, children: [
-            for (final MapEntry(key: option, value: name) in options.entries)
-              Semantics(
-                label: '$label: $name',
-                button: true,
-                selected: look[part] == option,
-                excludeSemantics: true,
-                child: GestureDetector(
-                  onTap: () => wear(look.change(part, option)),
-                  child: Container(
-                    width: size,
-                    margin: const EdgeInsets.only(right: 10),
-                    foregroundDecoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(size * (colors == null ? 0.18 : 0.5)),
-                      border: Border.all(
-                          color: look[part] == option ? Palette.brass : Palette.seam,
-                          width: look[part] == option ? 4 : 1),
+    /// One row of pictures to choose from.
+    Widget picker(String label, Map<String, CoachLook> options, {double size = 104}) => Column(
+            crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(label, style: headingStyle),
+          const SizedBox(height: 6),
+          SizedBox(
+            height: size,
+            child: ListView(scrollDirection: Axis.horizontal, children: [
+              for (final MapEntry(key: name, value: option) in options.entries)
+                Semantics(
+                  label: '$label: $name',
+                  button: true,
+                  selected: option.asset == look.asset,
+                  excludeSemantics: true,
+                  child: GestureDetector(
+                    onTap: () => wear(option),
+                    child: Container(
+                      width: size,
+                      margin: const EdgeInsets.only(right: 8),
+                      foregroundDecoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(size * 0.18),
+                        border: Border.all(
+                            color: option.asset == look.asset ? Palette.brass : Palette.seam,
+                            width: option.asset == look.asset ? 4 : 1),
+                      ),
+                      child: LookView(look: option, size: size, label: name),
                     ),
-                    child: colors == null
-                        ? AvatarView(look: look.change(part, option), size: size, label: name)
-                        : DecoratedBox(
-                            decoration: BoxDecoration(color: colors[option], shape: BoxShape.circle)),
                   ),
                 ),
-              ),
-          ]),
-        ),
-        const SizedBox(height: 14),
-      ]);
-    }
+            ]),
+          ),
+          const SizedBox(height: 14),
+        ]);
+    Map<String, CoachLook> people({required bool women}) => {
+          for (final p in Person.all)
+            if (p.woman == women) p.label: CoachLook(p.id, look.outfit),
+        };
 
     return Scaffold(
       appBar: AppBar(title: const Text('Design your coach', style: headingStyle)),
@@ -684,10 +686,10 @@ class _CoachSettingsState extends State<CoachSettings> {
             CoachPortrait(key: const Key('coach-preview'), coach: coach, size: 168),
             const SizedBox(width: 14),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('Design someone you feel good talking to.'),
+              const Text('Pick someone you feel good talking to.'),
               const SizedBox(height: 10),
               OutlinedButton.icon(
-                onPressed: () => wear(AvatarLook.surprise(Random())),
+                onPressed: () => wear(CoachLook.surprise(Random())),
                 icon: const Icon(Icons.casino),
                 label: const Text('Surprise me'),
               ),
@@ -695,15 +697,12 @@ class _CoachSettingsState extends State<CoachSettings> {
           ]),
         ),
         Expanded(child: ListView(padding: const EdgeInsets.all(16), children: [
-        picker('Face', 'face'),
-        picker('Skin tone', 'skin', colors: AvatarLook.skinColors),
-        picker('Hair', 'hair'),
-        picker('Hair color', 'hairColor', colors: AvatarLook.hairColors),
-        picker('Facial hair', 'beard'),
-        picker('Eyes', 'eyes', colors: AvatarLook.eyeColors),
-        picker('Glasses', 'glasses'),
-        picker('Clothes', 'top'),
-        picker('Clothes color', 'topColor', colors: AvatarLook.topColors),
+        picker('Women', people(women: true)),
+        picker('Men', people(women: false)),
+        picker('Outfit', {
+          for (final MapEntry(key: outfit, value: name) in look.person.outfits.entries)
+            name: CoachLook(look.person.id, outfit),
+        }, size: 80),
         TextFormField(
           initialValue: coach['name'],
           decoration: const InputDecoration(labelText: 'Their name', border: OutlineInputBorder()),

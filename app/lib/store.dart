@@ -48,7 +48,7 @@ Map<String, dynamic> defaults() => {
         'traits': ['Warm', 'Steady'],
         'talkStyle': 'Plainspoken, like a friend on the porch',
         'story': 'Sam has been sober nine years and remembers exactly how hard the first year was.',
-        'look': {...AvatarLook.start},
+        'look': {...CoachLook.start},
         'voiceId': 'af_heart',
         'voiceRate': 0.5,
         'voicePitch': 1.0,
