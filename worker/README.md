@@ -6,7 +6,7 @@ repo or the APK.
 
 | Rung | What it is | This Worker's job |
 | --- | --- | --- |
-| 1, default | On-device natural voice (Kokoro) + cloud brain | `POST /coach/turn` streams Workers AI replies |
+| 1, default | On-device natural voice (Supertonic) + cloud brain | `POST /coach/turn` streams Workers AI replies |
 | 2, optional pool | Gemini Live realtime speech-to-speech | `POST /voice/session` mints budget-capped ephemeral tokens |
 | 3, floor | Local rule-based coach, fully offline | Nothing. The app never needs this Worker to work |
 

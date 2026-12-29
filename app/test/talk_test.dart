@@ -58,14 +58,21 @@ class FakePhone {
     await settle();
   }
 
-  Future<void> hears(String words, {bool finished = true}) => _fromMic(
-      'textRecognition',
-      jsonEncode({
+  String _result(String words, {required bool finished}) => jsonEncode({
         'alternates': [
           {'recognizedWords': words, 'confidence': 0.9}
         ],
         'resultType': finished ? 2 : 0,
-      }));
+      });
+
+  Future<void> hears(String words, {bool finished = true}) =>
+      _fromMic('textRecognition', _result(words, finished: finished));
+
+  /// Words that arrive while the person is still talking.
+  Future<void> hearsPart(String words) async {
+    await _send('textRecognition', _result(words, finished: false));
+    await tester.pump();
+  }
 
   Future<void> closesMic() async {
     await _fromMic('notifyStatus', 'notListening');
@@ -89,7 +96,7 @@ Future<FakePhone> openApp(WidgetTester tester) async {
   SharedPreferences.setMockInitialValues({});
   await Store.init();
   final coach = {...defaults()['coach'] as Map<String, dynamic>, 'offlineOnly': true, 'speak': false};
-  await Store.save({...defaults(), 'voicePromptDismissed': true, 'coach': coach});
+  await Store.save({...defaults(), 'coach': coach});
   tester.view.physicalSize = const Size(1080, 2400);
   tester.view.devicePixelRatio = 2.625;
   addTearDown(tester.view.reset);
@@ -100,8 +107,6 @@ Future<FakePhone> openApp(WidgetTester tester) async {
 Future<FakePhone> startTalking(WidgetTester tester) async {
   final phone = await openApp(tester);
   await tester.tap(find.text('Coach').last);
-  await phone.settle();
-  await tester.tap(find.text('Talk'));
   await phone.settle();
   expect(phone.timesListening, 1);
   return phone;
@@ -121,11 +126,11 @@ void main() {
     await AudioPlayer.global.ensureInitialized();
   });
 
-  testWidgets('one tap on Home starts a talk with the coach, every time', (tester) async {
+  testWidgets('one tap on Home or on the Coach tab starts a talk, every time', (tester) async {
     final phone = await openApp(tester);
-    for (var visit = 0; visit < 2; visit++) {
+    for (final button in ['Talk to Sam', 'Coach', 'Talk to Sam']) {
       final before = phone.timesListening;
-      await tester.tap(find.text('Talk to Sam'));
+      await tester.tap(find.text(button).last);
       await phone.settle();
       expect(phone.timesListening, before + 1);
       await phone.closesMic();
@@ -165,11 +170,35 @@ void main() {
     await leave(tester, phone);
   });
 
-  testWidgets('a pause to find the words does not cut the person off', (tester) async {
+  testWidgets('what was said is sent by itself, however the phone ends the listening', (tester) async {
     final phone = await startTalking(tester);
-    expect(phone.log, isNot(contains('stop')), reason: 'three quiet seconds before the first word');
-    await phone.hears('I wanted to say', finished: false);
-    expect(phone.log.last, 'stop');
+    for (final ending in <Future<void> Function()>[
+      () async {},
+      phone.closesMic,
+      () => phone.reports('error_no_match'),
+      () => phone.reports('error_client'),
+      () => phone.hears('I had a rough day', finished: true),
+    ]) {
+      final before = phone.spoken.length;
+      await phone.hearsPart('I had a rough day');
+      await ending();
+      await phone.settle();
+      expect(phone.spoken.length, greaterThan(before));
+      expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, isEmpty);
+      expect(phone.log.last, 'listen');
+    }
+    await leave(tester, phone);
+  });
+
+  testWidgets('trailing off in the middle of a sentence leaves time to finish it', (tester) async {
+    final phone = await startTalking(tester);
+    await phone.hearsPart('I wanted to call because');
+    await tester.pump(const Duration(milliseconds: 1800));
+    expect(phone.spoken, isEmpty);
+    await phone.hearsPart('I wanted to call because I miss my brother');
+    await phone.settle();
+    expect(find.text('I wanted to call because I miss my brother'), findsOneWidget);
+    expect(phone.spoken, isNotEmpty);
     await leave(tester, phone);
   });
 

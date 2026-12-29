@@ -1,22 +1,78 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:second_chance/natural_voice.dart';
 import 'package:second_chance/voice_engine.dart';
+
+/// Stands in for the voice model and the loudspeaker.
+class FakeVoice extends NaturalVoice {
+  final log = <String>[];
+  final playing = <String, Completer<void>>{};
+  final bool works;
+  FakeVoice({this.works = true});
+
+  @override
+  Future<String?> prepare(String text, {required String voiceId, double speed = 1}) async {
+    log.add('prepare $text');
+    return works ? text : null;
+  }
+
+  @override
+  Future<void> play(String wav) {
+    log.add('play $wav');
+    return (playing[wav] = Completer<void>()).future;
+  }
+
+  @override
+  Future<void> stop() async {
+    for (final p in playing.values) {
+      if (!p.isCompleted) p.complete();
+    }
+  }
+}
 
 void main() {
   final messenger = TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger;
+  void phoneVoice(Future<Object?>? Function(MethodCall) answer) =>
+      messenger.setMockMethodCallHandler(const MethodChannel('flutter_tts'), answer);
+  Future<void> settle() => Future.delayed(const Duration(milliseconds: 20));
 
-  test('the coach can speak again after being interrupted', () async {
+  test('the next sentence is ready before the current one ends', () async {
+    final fake = FakeVoice();
+    final voice = CompanionVoice(natural: fake);
+    voice.speak('One.');
+    final last = voice.speak('Two.');
+    await settle();
+    expect(fake.log, containsAll(['prepare One.', 'play One.', 'prepare Two.']));
+    expect(fake.log, isNot(contains('play Two.')));
+    expect(voice.talking, isTrue);
+    fake.playing['One.']!.complete();
+    await settle();
+    expect(fake.log.last, 'play Two.');
+    fake.playing['Two.']!.complete();
+    await last;
+    expect(voice.talking, isFalse);
+  });
+
+  test('an interruption drops the rest of the reply, not the next one', () async {
+    phoneVoice((_) async => 1);
+    final fake = FakeVoice();
+    final voice = CompanionVoice(natural: fake);
+    voice.speak('One.');
+    voice.speak('Two.');
+    await settle();
+    await voice.stop();
+    voice.speak('Three.');
+    await settle();
+    expect(fake.log, isNot(contains('play Two.')));
+    expect(fake.log.last, 'play Three.');
+  });
+
+  test('the phone voice speaks, and speaks again after being interrupted', () async {
     final said = <String>[];
     final started = Completer<void>();
-    void mock(String channel, Future<Object?>? Function(MethodCall) answer) =>
-        messenger.setMockMethodCallHandler(MethodChannel(channel), answer);
-    mock('plugins.flutter.io/path_provider', (_) async => Directory.systemTemp.createTempSync().path);
-    mock('xyz.luan/audioplayers', (_) async => null);
-    mock('xyz.luan/audioplayers.global', (_) async => null);
-    mock('flutter_tts', (call) {
+    phoneVoice((call) {
       if (call.method != 'speak') return Future.value(1);
       said.add('${call.arguments is Map ? call.arguments['text'] : call.arguments}');
       if (said.length > 1) return Future.value(1);
@@ -24,8 +80,7 @@ void main() {
       // Android never answers a speak call that was stopped halfway.
       return Completer<Object?>().future;
     });
-
-    final voice = CompanionVoice();
+    final voice = CompanionVoice(natural: FakeVoice(works: false));
     final first = voice.speak('a long story');
     await started.future;
     voice.stop();

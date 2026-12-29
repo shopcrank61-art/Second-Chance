@@ -21,9 +21,9 @@ free-tier hosted backend. No secrets or API keys in this repo.
   with the app, see `assets/avatars/LICENSE.txt`.
 - What your coach remembers about you: why you are doing this, what sets you
   off, what helps. The conversation is kept on the phone until you clear it.
-- Free-flowing voice conversation: tap Talk (or Talk to your coach on Home)
-  once, allow the microphone, then just talk. The coach answers out loud and
-  listens again by itself until you tap Stop, leave the app, or say nothing
+- Free-flowing voice conversation: open the Coach tab (or tap Talk to your
+  coach on Home), allow the microphone, then just talk. When you pause, what
+  you said is sent by itself. The coach answers out loud and listens again until you tap Stop, leave the app, or say nothing
   for five minutes. The screen stays on meanwhile. Start talking to cut in
   (needs a small one-time download, about 2 MB, fetched by itself), or tap
   Interrupt. Typing always works as a fallback.
@@ -57,7 +57,7 @@ The APK lands in the `second-chance` folder of the project's `_cloudbuild`
 storage bucket.
 
 Package id: `com.timothyleealderman.secondchance`, app label "Second Chance",
-version 1.3.0+5. Permissions: microphone (voice coach/journal) and internet.
+version 1.3.1+6. Permissions: microphone (voice coach/journal) and internet.
 
 ## Signing for Google Play (TODO for Lee)
 
@@ -81,11 +81,11 @@ Never commit keystores, `key.properties`, or passwords.
 ## Voice ladder (1.1.0)
 
 Lee asked for conversation like talking with a person, not a robot.
-- Natural voice: Kokoro-82M on-device (Apache-2.0, sherpa-onnx), female
-  af_heart default, other voices in Design Your Person. Model pack is a
-  one-time opt-in download (about 132 MB), then free and offline forever.
-  Until downloaded, the device voice speaks. Lexicon route, no GPL parts;
-  rare unusual words may be skipped.
+- Natural voice: Supertonic 3 by Supertone, on-device through sherpa-onnx
+  (code MIT, model OpenRAIL-M, which forbids harmful uses). Voices are picked
+  in Design Your Person. The model is a one-time download (about 129 MB), by
+  itself on Wi-Fi or with a button on mobile data, then free and offline
+  forever. Until downloaded, the device voice speaks.
 - Brain: Cloudflare Worker + Workers AI (worker/ folder), streamed
   sentence by sentence, persona packet with chosen name, start talking or tap Interrupt to
   cut in. Crisis check is local before anything leaves the phone; journal

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## v1.3.1 - 2026-12-29
+- what you say to the coach is sent by itself when you stop talking, with no send button
+- the coach waits longer when you trail off in the middle of a sentence
+- opening the Coach tab starts the conversation, just like Talk to your coach on Home
+- the coach has a new natural voice that no longer skips words
+- the natural voice downloads by itself on Wi-Fi (about 129 MB, once), and an interrupted download goes on where it stopped
+- the coach speaks in whole sentences without gaps, and no longer cuts itself off by hearing its own voice
+- phone numbers, amounts and times are read out the way a person says them
+- the coach fills a silence with a short phrase only when the answer takes three seconds or more
+
 ## v1.3.0 - 2026-12-28
 - talking with the coach is free-flowing: tap Talk once and it listens, answers out loud and listens again until you tap Stop
 - Home has a Talk to your coach button that starts the conversation right away

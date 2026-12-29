@@ -122,53 +122,30 @@ Stream<String> cloudCoachTokens({
   }
 }
 
-/// Splits streamed text into speakable chunks. Clause-level: first chunk
-/// as early as ~25 chars at a comma/semicolon so speech starts fast, then
-/// sentence ends or 40+ char clauses. Feels like a person, not a reader.
+/// Splits streamed text into whole sentences to speak. A person's voice rises
+/// and falls over a sentence, so only a very long one is split at a comma.
 class SentenceChunker {
+  static const _shortest = 12, _longest = 180;
+  static final _sentence = RegExp(r'[.!?…]+["”)]?\s+');
+  static final _clause = RegExp(r'[,;:]+\s+');
   String _buf = '';
-  bool _first = true;
-  static final _sentence = RegExp(r'([.!?…]+["”)]?\s+)');
-  static final _clause = RegExp(r'([,;:]+\s+)');
 
   List<String> add(String token) {
     _buf += token;
     final out = <String>[];
     while (true) {
-      final minLen = _first ? 25 : 40;
-      final s = _sentence.firstMatch(_buf);
-      final cEarly = _clause.allMatches(_buf).where((m) => m.end >= minLen).firstOrNull;
-      if (cEarly != null &&
-          cEarly.end >= minLen &&
-          (s == null || cEarly.end < s.end)) {
-        out.add(_buf.substring(0, cEarly.end).trim());
-        _buf = _buf.substring(cEarly.end);
-        _first = false;
-        continue;
-      }
-      if (s != null && s.end >= 12) {
-        out.add(_buf.substring(0, s.end).trim());
-        _buf = _buf.substring(s.end);
-        _first = false;
-        continue;
-      }
-      final c = _clause.allMatches(_buf).where((m) => m.end >= minLen).firstOrNull;
-      if (c != null && c.end >= minLen) {
-        out.add(_buf.substring(0, c.end).trim());
-        _buf = _buf.substring(c.end);
-        _first = false;
-        continue;
-      }
-      break;
+      var end = _sentence.allMatches(_buf).where((m) => m.end > _shortest).firstOrNull?.end;
+      if (end == null && _buf.length > _longest) end = _clause.allMatches(_buf).lastOrNull?.end;
+      if (end == null) return out;
+      out.add(_buf.substring(0, end).trim());
+      _buf = _buf.substring(end);
     }
-    return out.where((s) => s.isNotEmpty).toList();
   }
 
   String? flush() {
-    final s = _buf.trim();
+    final rest = _buf.trim();
     _buf = '';
-    _first = true;
-    return s.isEmpty ? null : s;
+    return rest.isEmpty ? null : rest;
   }
 }
 

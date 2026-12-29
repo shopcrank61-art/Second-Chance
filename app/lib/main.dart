@@ -18,7 +18,8 @@ import 'store.dart';
 import 'theme.dart';
 import 'voice_engine.dart';
 import 'voice_ladder.dart';
-import 'kokoro_voice.dart';
+import 'natural_voice.dart';
+import 'natural_voice_card.dart';
 import 'barge_in.dart';
 
 void main() async {
@@ -48,17 +49,13 @@ class Shell extends StatefulWidget {
 
 class _ShellState extends State<Shell> {
   int tab = 0;
-  bool _startTalking = false;
   Map<String, dynamic> d = {...defaults(), ...Store.data};
   Future<void> save() async {
     await Store.save(d);
     if (mounted) setState(() {});
   }
 
-  void _open(int page, {bool talk = false}) => setState(() {
-        tab = page;
-        _startTalking = talk;
-      });
+  void _open(int page) => setState(() => tab = page);
 
   DateTime? get soberStart =>
       d['soberStart'] == null ? null : DateTime.parse(d['soberStart']);
@@ -68,8 +65,8 @@ class _ShellState extends State<Shell> {
   @override
   Widget build(BuildContext context) {
     final pages = [
-      HomePage(d: d, save: save, openCoach: () => _open(1, talk: true), soberDays: soberDays),
-      CoachPage(d: d, save: save, soberDays: soberDays, startTalking: _startTalking),
+      HomePage(d: d, save: save, openCoach: () => _open(1), soberDays: soberDays),
+      CoachPage(d: d, save: save, soberDays: soberDays),
       JournalPage(d: d, save: save),
       CommunityPage(d: d, save: save, soberDays: soberDays),
       MorePage(d: d, save: save),
@@ -108,15 +105,12 @@ class _ShellState extends State<Shell> {
   }
 }
 
+/// Opening the coach starts the talk: no second tap to be heard.
 class CoachPage extends StatefulWidget {
   final Map<String, dynamic> d;
   final Future<void> Function() save;
   final int soberDays;
-
-  /// Opened by a talk button: start listening without another tap.
-  final bool startTalking;
-  const CoachPage(
-      {super.key, required this.d, required this.save, required this.soberDays, this.startTalking = false});
+  const CoachPage({super.key, required this.d, required this.save, required this.soberDays});
   @override
   State<CoachPage> createState() => _CoachPageState();
 }
@@ -142,15 +136,21 @@ class _CoachPageState extends State<CoachPage> {
   Timer? _quiet;
   late final AppLifecycleListener _lifecycle;
   final stt = SpeechToText();
+
+  /// What was said since the microphone opened, sent after a pause.
+  String _heard = '';
+  Timer? _pause;
+  static const _endPause = Duration(milliseconds: 1500);
+  static const _thinkingPause = Duration(seconds: 3);
+  static final _trailsOff = RegExp(
+      r"\b(and|but|so|or|because|cause|if|when|that|then|than|like|um|uh|the|a|an|my|to|of|for|with|in|on|at|is|was|i|i'm|just)$",
+      caseSensitive: false);
   final input = TextEditingController();
   final scroll = ScrollController();
   bool conversationOn = false;
   bool listening = false;
   bool speaking = false;
-  String status = 'Tap Talk once, then just talk. I keep listening until you tap Stop.';
-  bool? naturalDownloaded;
-  double? downloadProgress;
-  bool _promptShown = false;
+  String status = 'Just talk. I keep listening until you tap Stop.';
   final bargeIn = BargeInListener();
   static const _fillers = [
     'Yeah, I hear you.',
@@ -167,72 +167,18 @@ class _CoachPageState extends State<CoachPage> {
     super.initState();
     voice.init(coach);
     _scrollToEnd();
-    _checkNaturalVoice(autoPromptOnWifi: !widget.startTalking);
+    _getNaturalVoice();
     _lifecycle = AppLifecycleListener(onHide: () {
       if (conversationOn) _endConversation('I stopped listening when you left the app. Tap Talk to pick it back up.');
     });
-    if (widget.startTalking) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => toggleConversation());
-    }
+    WidgetsBinding.instance.addPostFrameCallback((_) => toggleConversation());
   }
 
-  Future<void> _checkNaturalVoice({bool autoPromptOnWifi = false}) async {
-    await voice.refreshKokoroState();
-    if (!mounted) return;
-    setState(() => naturalDownloaded = voice.kokoroDownloaded);
-    if (autoPromptOnWifi &&
-        naturalDownloaded == false &&
-        widget.d['voicePromptDismissed'] != true &&
-        await KokoroVoice.isOnWifi()) {
-      _promptNaturalVoice();
-    }
-  }
-
-  Future<void> _downloadNaturalVoice() async {
-    setState(() => downloadProgress = 0);
-    final ok = await voice.kokoro.download(onProgress: (v) {
-      if (mounted) setState(() => downloadProgress = v);
-    });
-    if (!mounted) return;
-    setState(() {
-      downloadProgress = null;
-      naturalDownloaded = ok;
-      status = ok
-          ? 'Natural voice ready. Tap Talk, your coach sounds like a person now.'
-          : (voice.kokoro.lastError ?? 'Download did not finish. Try again on Wi-Fi.');
-    });
-    await voice.refreshKokoroState();
-  }
-
-  /// Prominent first-Talk prompt: robot voice is a choice, never a surprise.
-  Future<bool> _promptNaturalVoice() async {
-    if (_promptShown || !mounted) return true;
-    _promptShown = true;
-    final choice = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Get the natural voice first?'),
-        content: const Text(
-            'Your coach is using the robot device voice because the natural '
-            'voice is not downloaded yet. One download, about 132 MB, Wi-Fi '
-            'recommended. After that it is free and offline forever.'),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, 'later'),
-              child: const Text('Talk with robot voice for now')),
-          FilledButton(
-              onPressed: () => Navigator.pop(ctx, 'download'),
-              child: const Text('Download natural voice')),
-        ],
-      ),
-    );
-    if (choice == 'download') {
-      await _downloadNaturalVoice();
-      return naturalDownloaded == true;
-    }
-    widget.d['voicePromptDismissed'] = true;
-    await widget.save();
-    return true;
+  /// Gets the natural voice by itself on Wi-Fi, and loads it ahead of the
+  /// first reply. On mobile data the card on this page asks first.
+  Future<void> _getNaturalVoice() async {
+    final here = await NaturalVoice.check() || (await NaturalVoice.isOnWifi() && await NaturalVoice.download());
+    if (here && mounted) await voice.natural.warmUp();
   }
 
   @override
@@ -240,6 +186,7 @@ class _CoachPageState extends State<CoachPage> {
     conversationOn = false;
     _turn++;
     _quiet?.cancel();
+    _pause?.cancel();
     _lifecycle.dispose();
     _keepScreenOn(false);
     stt.cancel();
@@ -282,6 +229,8 @@ class _CoachPageState extends State<CoachPage> {
     final install = installId(widget.d);
     final reply = <String, dynamic>{'who': 'coach', 'text': ''};
     input.clear();
+    _heard = '';
+    _pause?.cancel();
     _quiet?.cancel();
     _quiet = null;
     if (listening) {
@@ -302,11 +251,13 @@ class _CoachPageState extends State<CoachPage> {
     final spoken = <Future<void>>[];
     Timer? filler;
     if (wantSpeak && safetyKind(said) == null) {
-      filler = Timer(const Duration(milliseconds: 1500), () {
+      filler = Timer(const Duration(seconds: 3), () {
         if (current()) spoken.add(voice.speak(_fillers[_fillerIx++ % _fillers.length]));
       });
     }
-    if (conversationOn) bargeIn.start(onBargeIn: () { if (speaking) interrupt(); });
+    if (conversationOn) {
+      bargeIn.start(coachTalking: () => voice.talking, onBargeIn: () { if (speaking) interrupt(); });
+    }
     ReplySource? source;
     await for (final part in coachReply(
       text: said,
@@ -405,16 +356,11 @@ class _CoachPageState extends State<CoachPage> {
       }
       return;
     }
-    await _checkNaturalVoice();
-    if (naturalDownloaded == false &&
-        widget.d['voicePromptDismissed'] != true) {
-      final proceed = await _promptNaturalVoice();
-      if (!proceed || !mounted) return;
-    }
+    if (!mounted) return;
     _micFailures = 0;
     setState(() => conversationOn = true);
     _keepScreenOn(true);
-    KokoroVoice.ensureVadModel();
+    NaturalVoice.getCutInModel();
     await _listen();
   }
 
@@ -437,6 +383,8 @@ class _CoachPageState extends State<CoachPage> {
     });
     _quiet?.cancel();
     _quiet = null;
+    _heard = '';
+    _pause?.cancel();
     _keepScreenOn(false);
     await stt.cancel();
     await bargeIn.stop();
@@ -451,14 +399,13 @@ class _CoachPageState extends State<CoachPage> {
 
   /// Android closes the microphone by itself after a few quiet seconds.
   void _onMicStatus(String s) {
-    if (mounted && s == SpeechToText.doneStatus && listening) {
-      _listenAgain(const Duration(milliseconds: 300));
-    }
+    if (!mounted || s != SpeechToText.doneStatus || !listening) return;
+    if (!_sendHeard()) _listenAgain(const Duration(milliseconds: 300));
   }
 
   /// Silence is not a failure, though Android reports it as an error.
   void _onMicError(SpeechRecognitionError e) {
-    if (!mounted || !conversationOn || speaking) return;
+    if (!mounted || !conversationOn || !listening || _sendHeard()) return;
     if (e.errorMsg == 'error_no_match' || e.errorMsg == 'error_speech_timeout') {
       _listenAgain(const Duration(milliseconds: 300));
     } else {
@@ -505,18 +452,21 @@ class _CoachPageState extends State<CoachPage> {
     _micFailures = 0;
     _quiet?.cancel();
     _quiet = null;
-    input.text = r.recognizedWords;
-    if (!r.finalResult) {
-      // Plenty of time to start talking, a shorter pause to finish.
-      if (stt.isListening) stt.changePauseFor(const Duration(milliseconds: 1800));
-      return;
+    final words = r.recognizedWords.trim();
+    if (words.isNotEmpty && words != _heard) {
+      input.text = _heard = words;
+      _pause?.cancel();
+      _pause = Timer(_trailsOff.hasMatch(words) ? _thinkingPause : _endPause, _sendHeard);
     }
-    if (r.recognizedWords.trim().isEmpty) {
-      _listenAgain(const Duration(milliseconds: 300));
-      return;
-    }
-    setState(() => listening = false);
-    send(r.recognizedWords);
+    if (r.finalResult && !_sendHeard()) _listenAgain(const Duration(milliseconds: 300));
+  }
+
+  /// Sends what was said. The phone may never call it final, so a pause, an
+  /// error or a closed microphone ends the turn just as well.
+  bool _sendHeard() {
+    if (_heard.isEmpty) return false;
+    send(_heard);
+    return true;
   }
 
   @override
@@ -560,7 +510,7 @@ class _CoachPageState extends State<CoachPage> {
                   ),
                   const SizedBox(height: 14),
                   Text(
-                      'Hey${(coach['callsYou'] ?? '').toString().isEmpty ? '' : ' ${coach['callsYou']}'}, I am ${coach['name']}. Tap Talk once and talk to me like a person. I answer out loud and keep listening.',
+                      'Hey${(coach['callsYou'] ?? '').toString().isEmpty ? '' : ' ${coach['callsYou']}'}, I am ${coach['name']}. Just talk to me like a person. When you stop, I answer out loud, then I listen again.',
                       textAlign: TextAlign.center),
                   const SizedBox(height: 14),
                   Wrap(spacing: 8, alignment: WrapAlignment.center, children: [
@@ -614,38 +564,10 @@ class _CoachPageState extends State<CoachPage> {
                 },
               ),
       ),
-      if (naturalDownloaded == false)
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-          child: Card(
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                const Text('Natural voice not downloaded yet',
-                    style: headingStyle),
-                Text(downloadProgress != null
-                    ? 'Downloading natural voice... ${(downloadProgress! * 100).round()}%'
-                    : 'Right now your coach sounds like a robot. Download the '
-                        'natural voice once (about 132 MB, Wi-Fi recommended), '
-                        'then it is free and offline forever.'),
-                if (downloadProgress != null)
-                  LinearProgressIndicator(value: downloadProgress),
-                const SizedBox(height: 8),
-                FilledButton.icon(
-                  onPressed: downloadProgress != null ? null : _downloadNaturalVoice,
-                  icon: const Icon(Icons.download),
-                  label: const Text('Download natural voice'),
-                ),
-              ]),
-            ),
-          ),
-        ),
+      const Padding(padding: EdgeInsets.symmetric(horizontal: 12), child: NaturalVoiceCard()),
       Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: Text(
-            naturalDownloaded == null
-                ? status
-                : '$status\n${voice.statusLine}',
+        child: Text(status,
             style: const TextStyle(fontSize: 14),
             textAlign: TextAlign.center),
       ),
@@ -887,7 +809,7 @@ class _CoachSettingsState extends State<CoachSettings> {
               onSelected: (_) => set('voiceId', v['id']),
             ),
         ]),
-        _KokoroDownloadTile(),
+        const NaturalVoiceCard(showReady: true),
         SwitchListTile(
           title: const Text('Keep my coach fully offline'),
           subtitle: const Text('Nothing you say leaves this phone. Local coach only.'),
@@ -906,58 +828,6 @@ class _CoachSettingsState extends State<CoachSettings> {
   }
 }
 
-
-class _KokoroDownloadTile extends StatefulWidget {
-  @override
-  State<_KokoroDownloadTile> createState() => _KokoroDownloadTileState();
-}
-
-class _KokoroDownloadTileState extends State<_KokoroDownloadTile> {
-  final kokoro = KokoroVoice();
-  bool? downloaded;
-  double? progress;
-
-  @override
-  void initState() {
-    super.initState();
-    kokoro.isDownloaded().then((v) { if (mounted) setState(() => downloaded = v); });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (downloaded == true) {
-      return const ListTile(
-        leading: Icon(Icons.record_voice_over),
-        title: Text('Natural voice downloaded'),
-        subtitle: Text('Your coach talks with the on-device Kokoro voice, free and offline.'),
-      );
-    }
-    return ListTile(
-      leading: const Icon(Icons.download),
-      title: const Text('Download natural voice (about 132 MB)'),
-      subtitle: Text(progress == null
-          ? 'One-time download, Wi-Fi recommended. Then your coach sounds like a person, free and offline forever.'
-          : 'Downloading... ${(progress! * 100).round()}%'),
-      trailing: progress == null
-          ? FilledButton(
-              onPressed: () async {
-                setState(() => progress = 0);
-                final ok = await kokoro.download(
-                    onProgress: (v) { if (mounted) setState(() => progress = v); });
-                if (mounted) {
-                  setState(() { downloaded = ok; progress = null; });
-                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                      content: Text(ok
-                          ? 'Natural voice ready. Talk to your coach.'
-                          : 'Download did not finish. Device voice still works, try again on Wi-Fi.')));
-                }
-              },
-              child: const Text('Download'),
-            )
-          : const CircularProgressIndicator(),
-    );
-  }
-}
 
 class JournalPage extends StatefulWidget {
   final Map<String, dynamic> d;

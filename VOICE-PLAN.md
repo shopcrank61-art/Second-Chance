@@ -61,6 +61,7 @@ The user experience promise stays "free forever" because rung 1 and rung 3 are g
 - **Kokoro-82M:** open-weight neural TTS, Apache 2.0 license including commercial use, 54 voices in v1.0 across 8 languages, named female American voices such as `af_heart` and `af_bella`, British `bf_emma`. Runs on Android through ONNX Runtime / sherpa-onnx. Sources: aloudy.app Kokoro guide checked Dec 2026; ttsusecases.com on-device TTS guide read 2026-12-18.
 - **Piper:** free offline neural TTS, GPL-3.0 engine, voices across 44 locales, medium voice models about 60 MB, low about 15 MB. Catch: each voice has its own dataset license and some popular voices are research-only; the project grants no blanket voice license. Every voice shipped must be license-checked individually. Sources: testedintelligence.com Piper review verified 2026-11-17; piper-kotlin and piper-tts-android projects.
 - Verdict: Kokoro first for license cleanliness. Ship one bundled female voice and one male voice, offer more as optional in-app downloads so the APK stays lean. This single change kills the robot sound even with no network and no quota.
+- **Update 2026-12-29:** replaced by Supertonic 3 (MIT code, OpenRAIL-M model). Measured on one computer with the packs the app downloads: Kokoro without its GPL word reader skipped words such as "that's", "what's", "minutes" and "988" and needed 1.3 seconds per second of speech; Supertonic read them all and needed 0.17.
 
 ## Recommended architecture
 

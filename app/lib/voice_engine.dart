@@ -3,44 +3,30 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_tts/flutter_tts.dart';
-import 'kokoro_voice.dart';
 
-/// Companion voice. Default is a natural female voice chosen from the
-/// device's neural voices; Kokoro on-device (see VOICE-PLAN.md) plugs in
-/// behind this same interface. Never a dead button: every path speaks or
-/// falls back to text.
+import 'natural_voice.dart';
+import 'spoken_text.dart';
+
+/// The coach's voice: the natural one when it is on the phone, otherwise the
+/// phone's own. Always says something, and always in order.
 class CompanionVoice {
   final _tts = FlutterTts();
-  final kokoro = KokoroVoice();
+  final NaturalVoice natural;
+  CompanionVoice({NaturalVoice? natural}) : natural = natural ?? NaturalVoice();
+
   String _voiceId = 'af_heart';
   double _speed = 1.0;
   bool _ready = false;
-  String activeVoiceName = '';
 
-  /// Which voice actually spoke last: true = Kokoro natural, false = device.
-  bool? lastSpokeNatural;
-  bool kokoroDownloaded = false;
-
-  String get statusLine {
-    if (kokoro.lastError != null) return 'Natural voice problem: ${kokoro.lastError}';
-    if (!kokoroDownloaded) {
-      return 'Robot device voice: natural voice is not downloaded yet.';
-    }
-    if (lastSpokeNatural == false) {
-      return 'Natural voice downloaded but last reply fell back to robot voice.';
-    }
-    return 'Natural Kokoro voice active.';
-  }
-
-  Future<void> refreshKokoroState() async {
-    kokoroDownloaded = await kokoro.isDownloaded();
-  }
+  /// True while sound is coming out, false while a reply is being prepared.
+  bool get talking => _talking;
+  bool _talking = false;
 
   static const voiceChoices = <Map<String, String>>[
-    {'id': 'af_heart', 'label': 'Heart (warm female)', 'gender': 'female', 'locale': 'en-US'},
-    {'id': 'af_bella', 'label': 'Bella (bright female)', 'gender': 'female', 'locale': 'en-US'},
-    {'id': 'bf_emma', 'label': 'Emma (British female)', 'gender': 'female', 'locale': 'en-GB'},
-    {'id': 'am_michael', 'label': 'Michael (warm male)', 'gender': 'male', 'locale': 'en-US'},
+    {'id': 'af_heart', 'label': 'Heart (female)', 'gender': 'female', 'locale': 'en-US'},
+    {'id': 'af_bella', 'label': 'Bella (female, lower)', 'gender': 'female', 'locale': 'en-US'},
+    {'id': 'bf_emma', 'label': 'Emma (female)', 'gender': 'female', 'locale': 'en-US'},
+    {'id': 'am_michael', 'label': 'Michael (male)', 'gender': 'male', 'locale': 'en-US'},
     {'id': 'am_adam', 'label': 'Adam (deep male)', 'gender': 'male', 'locale': 'en-US'},
   ];
 
@@ -89,7 +75,6 @@ class CompanionVoice {
           }
         }
         if (best != null) {
-          activeVoiceName = '${best['name']}';
           await _tts.setVoice(
               {'name': '${best['name']}', 'locale': '${best['locale']}'});
         }
@@ -103,8 +88,8 @@ class CompanionVoice {
     await _tts.setPitch(pitch.clamp(0.6, 1.6));
   }
 
-  // Strictly serial speech queue: one chunk at a time, in order,
-  // cancellable. Parallel futures on one player cut each other off.
+  // One sentence plays while the next is prepared, so there is no gap.
+  Future<String?> _prepared = Future.value();
   Future<void> _queue = Future.value();
   int _generation = 0;
 
@@ -112,14 +97,24 @@ class CompanionVoice {
 
   /// Speaks after anything already queued. Done when spoken or stopped.
   Future<void> speak(String text) {
-    if (text.trim().isEmpty) return Future.value();
+    final words = spokenText(text);
+    if (words.isEmpty) return Future.value();
     final gen = _generation;
+    final clip = _prepared = _prepared.then(
+        (_) => gen == _generation ? natural.prepare(words, voiceId: _voiceId, speed: _speed) : null);
     _queue = _queue.then((_) async {
-      if (gen != _generation) return; // cancelled by stop()/barge-in
-      final ok = await kokoro.speak(text, voiceId: _voiceId, speed: _speed);
-      lastSpokeNatural = ok;
-      await refreshKokoroState();
-      if (!ok && gen == _generation) await _tts.speak(text);
+      final wav = await clip;
+      if (gen != _generation) {
+        if (wav != null) await natural.discard(wav);
+        return;
+      }
+      _talking = true;
+      if (wav == null) {
+        await _tts.speak(words);
+      } else {
+        await natural.play(wav);
+      }
+      if (gen == _generation) _talking = false;
     });
     return Future.any([_queue, _stopped.future]);
   }
@@ -128,6 +123,7 @@ class CompanionVoice {
   /// for the old speech: Android never reports speech that was cut off.
   Future<void> stop() {
     _generation++;
+    _talking = false;
     _stopped.complete();
     _stopped = Completer<void>();
     return _queue = _stopPlayers();
@@ -135,7 +131,7 @@ class CompanionVoice {
 
   Future<void> _stopPlayers() async {
     try {
-      await kokoro.stop();
+      await natural.stop();
       await _tts.stop();
     } on PlatformException catch (e) {
       debugPrint('voice stop failed: ${e.code}');

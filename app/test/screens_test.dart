@@ -9,7 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 Future<void> open(WidgetTester tester, String tab, [Map<String, dynamic> data = const {}]) async {
   SharedPreferences.setMockInitialValues({});
   await Store.init();
-  await Store.save({...defaults(), 'voicePromptDismissed': true, ...data});
+  await Store.save({...defaults(), ...data});
   tester.view.physicalSize = const Size(1080, 2400);
   tester.view.devicePixelRatio = 2.625;
   addTearDown(tester.view.reset);
