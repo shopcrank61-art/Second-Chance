@@ -91,7 +91,7 @@ class LookView extends StatelessWidget {
             width: size,
             height: size,
             fit: BoxFit.cover,
-            cacheWidth: min(640, (size * MediaQuery.devicePixelRatioOf(context)).ceil()),
+            cacheWidth: min(748, (size * MediaQuery.devicePixelRatioOf(context)).ceil()),
             filterQuality: FilterQuality.medium,
             gaplessPlayback: true,
             semanticLabel: label),

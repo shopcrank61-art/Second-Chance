@@ -16,7 +16,9 @@ free-tier hosted backend. No secrets or API keys in this repo.
 - Peer sober coach you design like a person: name, a lifelike picture
   (five women and four men, each in four outfits, or Surprise me), voice speed and pitch, personality,
   traits, how they talk, what they call you, and their story. Replies stay in
-  that personality, portrait present in the conversation. The people do
+  that personality. While you talk, the coach fills the top of the screen
+  and moves: the lips follow the voice, the eyes blink, and the head nods
+  while listening. It all happens on the phone, offline. The people do
   not exist: the pictures were made with AI and ship with the app, see
   `assets/people/ABOUT.txt`.
 - What your coach remembers about you: why you are doing this, what sets you
@@ -57,7 +59,7 @@ The APK lands in the `second-chance` folder of the project's `_cloudbuild`
 storage bucket.
 
 Package id: `com.timothyleealderman.secondchance`, app label "Second Chance",
-version 1.4.0+7. Permissions: microphone (voice coach/journal) and internet.
+version 1.5.0+8. Permissions: microphone (voice coach/journal) and internet.
 
 ## Signing for Google Play (TODO for Lee)
 

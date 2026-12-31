@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 
+import 'mouth_track.dart';
 import 'natural_voice.dart';
 import 'spoken_text.dart';
 
@@ -21,6 +22,14 @@ class CompanionVoice {
   /// True while sound is coming out, false while a reply is being prepared.
   bool get talking => _talking;
   bool _talking = false;
+
+  final _speaking = Stopwatch();
+
+  /// How the coach's mouth is held right now.
+  MouthShape get mouth {
+    if (!_talking) return MouthShape.closed;
+    return natural.mouth ?? MouthShape.guess(_speaking.elapsedMilliseconds / 1000);
+  }
 
   static const voiceChoices = <Map<String, String>>[
     {'id': 'af_heart', 'label': 'Heart (female)', 'gender': 'female', 'locale': 'en-US'},
@@ -109,6 +118,7 @@ class CompanionVoice {
         return;
       }
       _talking = true;
+      _speaking.start();
       if (wav == null) {
         await _tts.speak(words);
       } else {

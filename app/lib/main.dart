@@ -12,6 +12,7 @@ import 'crisis_help.dart';
 import 'content.dart';
 import 'habits.dart';
 import 'home_page.dart';
+import 'living_portrait.dart';
 import 'safety.dart';
 import 'portrait.dart';
 import 'store.dart';
@@ -471,44 +472,91 @@ class _CoachPageState extends State<CoachPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Column(children: [
-      card(context, Row(children: [
-        CoachPortrait(coach: coach, size: 64),
-        const SizedBox(width: 12),
-        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(coach['name'] ?? 'Sam',
-              style: headingStyle),
-          const Text('AI peer coach. Not a therapist or sponsor. Crisis: 988.',
-              style: TextStyle(fontSize: 14)),
-        ])),
-        if (msgs.isNotEmpty)
-          IconButton(
-            icon: const Icon(Icons.delete_outline),
-            tooltip: 'Clear this conversation',
-            onPressed: _clearChat,
-          ),
+    final screen = MediaQuery.of(context);
+    // Help comes first: the crisis buttons get the room, and so does typing.
+    final talking = conversationOn || speaking;
+    final faceToFace = talking &&
+        screen.size.height >= 700 &&
+        screen.viewInsets.bottom == 0 &&
+        !(msgs.isNotEmpty && msgs.last['safety'] == true);
+    final alive = LivingPortrait(
+      look: CoachLook.of(coach),
+      label: '${coach['name'] ?? 'Sam'}, your coach',
+      listening: listening,
+      mouth: () => voice.mouth,
+    );
+    final actions = [
+      if (msgs.isNotEmpty)
         IconButton(
-          icon: const Icon(Icons.tune),
-          tooltip: 'Design your coach',
-          onPressed: () async {
-            await Navigator.push(context,
-                MaterialPageRoute(builder: (_) => CoachSettings(d: widget.d, save: widget.save)));
-            await voice.applyChoice(coach);
-            if (mounted) setState(() {});
-          },
+          icon: const Icon(Icons.delete_outline),
+          tooltip: 'Clear this conversation',
+          onPressed: _clearChat,
         ),
-      ])),
+      IconButton(
+        icon: const Icon(Icons.tune),
+        tooltip: 'Design your coach',
+        onPressed: () async {
+          await Navigator.push(context,
+              MaterialPageRoute(builder: (_) => CoachSettings(d: widget.d, save: widget.save)));
+          await voice.applyChoice(coach);
+          if (mounted) setState(() {});
+        },
+      ),
+    ];
+    final who = Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+      Text(coach['name'] ?? 'Sam', style: headingStyle),
+      const Text('AI peer coach. Not a therapist or sponsor. Crisis: 988.', style: TextStyle(fontSize: 14)),
+    ]);
+    return Column(children: [
+      if (faceToFace)
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(24),
+            child: SizedBox(
+              height: (screen.size.height * 0.30).clamp(150.0, 320.0),
+              child: Stack(fit: StackFit.expand, children: [
+                alive,
+                Align(
+                  alignment: Alignment.bottomCenter,
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.fromLTRB(16, 28, 16, 10),
+                    decoration: BoxDecoration(gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [Palette.midnight.withValues(alpha: 0), Palette.midnight.withValues(alpha: 0.9)])),
+                    child: who,
+                  ),
+                ),
+                Align(alignment: Alignment.topRight, child: Row(mainAxisSize: MainAxisSize.min, children: actions)),
+              ]),
+            ),
+          ),
+        )
+      else
+        card(context, Row(children: [
+          if (talking)
+            ClipRRect(borderRadius: BorderRadius.circular(14), child: SizedBox.square(dimension: 84, child: alive))
+          else
+            CoachPortrait(coach: coach, size: 64),
+          const SizedBox(width: 12),
+          Expanded(child: who),
+          ...actions,
+        ])),
       Expanded(
         child: msgs.isEmpty
             ? Center(child: SingleChildScrollView(
                 padding: const EdgeInsets.all(24),
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  Container(
-                    padding: const EdgeInsets.all(6),
-                    decoration: const BoxDecoration(color: Palette.brass, shape: BoxShape.circle),
-                    child: ClipOval(child: CoachPortrait(coach: coach, size: 190)),
-                  ),
-                  const SizedBox(height: 14),
+                  if (!faceToFace) ...[
+                    Container(
+                      padding: const EdgeInsets.all(6),
+                      decoration: const BoxDecoration(color: Palette.brass, shape: BoxShape.circle),
+                      child: ClipOval(child: CoachPortrait(coach: coach, size: 190)),
+                    ),
+                    const SizedBox(height: 14),
+                  ],
                   Text(
                       'Hey${(coach['callsYou'] ?? '').toString().isEmpty ? '' : ' ${coach['callsYou']}'}, I am ${coach['name']}. Just talk to me like a person. When you stop, I answer out loud, then I listen again.',
                       textAlign: TextAlign.center),

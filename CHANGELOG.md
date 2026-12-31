@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## v1.5.0 - 2026-12-31
+- the coach fills the top of the screen while you talk, like a video call
+- the coach moves: the lips follow the words, the eyes blink, and the head leans in and nods while listening
+- the pictures of the coach are sharper
+- the coach holds still when animations are turned off in the phone's settings
+
 ## v1.4.0 - 2026-12-29
 - the coach looks like a real person: choose from five women and four men, each in four outfits, or Surprise me
 - the coach you already designed becomes the closest person, and you can pick another in Design your coach

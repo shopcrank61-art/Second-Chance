@@ -7,6 +7,7 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:sherpa_onnx/sherpa_onnx.dart' as sherpa;
+import 'mouth_track.dart';
 
 /// The voice that sounds like a person: Supertonic 3, run on the phone by
 /// sherpa-onnx. One download (about 129 MB), then free and offline forever.
@@ -193,6 +194,21 @@ class NaturalVoice {
     return null;
   }
 
+  MouthTrack? _track;
+  Duration _heard = Duration.zero;
+  final _sinceHeard = Stopwatch();
+
+  /// The mouth for the sound playing now. Null when there is none to follow.
+  MouthShape? get mouth => _track?.at(_heard + _sinceHeard.elapsed);
+
+  Future<void> _followSound(String wav) async {
+    try {
+      _track = MouthTrack.fromWav(await File(wav).readAsBytes());
+    } on FormatException catch (e) {
+      debugPrint('no mouth movement for $wav: ${e.message}');
+    }
+  }
+
   /// Plays a prepared file. Done at its end, or when stopped.
   Future<void> play(String wav) async {
     final player = _player ??= AudioPlayer();
@@ -200,14 +216,27 @@ class NaturalVoice {
     final end = player.onPlayerComplete.listen((_) {
       if (!done.isCompleted) done.complete();
     });
+    final progress = player.onPositionChanged.listen((position) {
+      _heard = position;
+      _sinceHeard
+        ..reset()
+        ..start();
+    });
     try {
+      await _followSound(wav);
       await player.play(DeviceFileSource(wav));
       if (done.isCompleted) await player.stop();
       await done.future.timeout(const Duration(seconds: 60));
     } on TimeoutException {
       debugPrint('the player never reported the end of $wav');
     } finally {
+      _track = null;
+      _heard = Duration.zero;
+      _sinceHeard
+        ..stop()
+        ..reset();
       await end.cancel();
+      await progress.cancel();
       await File(wav).delete();
     }
   }

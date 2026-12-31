@@ -6,6 +6,7 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:second_chance/living_portrait.dart';
 import 'package:second_chance/main.dart';
 import 'package:second_chance/store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -139,6 +140,16 @@ void main() {
       await tester.tap(find.text('Home').last);
       await phone.settle();
     }
+    await leave(tester, phone);
+  });
+
+  testWidgets('the coach is face to face in a talk, and makes room for crisis help', (tester) async {
+    final phone = await startTalking(tester);
+    expect(tester.widget<LivingPortrait>(find.byType(LivingPortrait)).listening, isTrue);
+    expect(tester.getSize(find.byType(LivingPortrait)).height, greaterThan(200));
+    await phone.hears('I want to die');
+    expect(tester.getSize(find.byType(LivingPortrait)).height, lessThan(100));
+    expect(find.text('Call 988'), findsOneWidget);
     await leave(tester, phone);
   });
 

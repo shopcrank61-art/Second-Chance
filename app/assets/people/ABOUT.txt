@@ -1,1 +1,2 @@
 The people in this folder do not exist. The pictures were made with an AI image model (GPT Image 2.6, through vidIQ) in December 2026 for this app, and are not photos of real people.
+faces.json holds where the mouth, chin and eyes are in each picture, as fractions of its size. The app uses it to move the face. The order is: mouth left, right and middle, chin, then for each eye left, right, top and bottom.

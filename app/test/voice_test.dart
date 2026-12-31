@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -47,12 +48,19 @@ void main() {
     expect(fake.log, containsAll(['prepare One.', 'play One.', 'prepare Two.']));
     expect(fake.log, isNot(contains('play Two.')));
     expect(voice.talking, isTrue);
+    var widest = 0.0;
+    for (var i = 0; i < 40; i++) {
+      widest = max(widest, voice.mouth.open);
+      await settle();
+    }
+    expect(widest, greaterThan(0.3), reason: 'the lips move while there is sound');
     fake.playing['One.']!.complete();
     await settle();
     expect(fake.log.last, 'play Two.');
     fake.playing['Two.']!.complete();
     await last;
     expect(voice.talking, isFalse);
+    expect(voice.mouth.open, 0);
   });
 
   test('an interruption drops the rest of the reply, not the next one', () async {
